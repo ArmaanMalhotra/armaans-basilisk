@@ -298,7 +298,7 @@ function Charts({ series, meta, onJump, cursor }: { series: SeriesPayload; meta:
       {panelKeys.length > 1 && <div className="card"><h3>Power per panel</h3>
         <Plot onClick={click} data={clean(panelKeys.map((k, i) => line(k, k.slice(6, -2), COLORS[i % COLORS.length])))} layout={L('W')} /></div>}
       {loadKeys.length > 0 && <div className="card"><h3>Power per load</h3>
-        <Plot onClick={click} data={clean(loadKeys.map((k, i) => line(k, k.slice(5, -2), COLORS[(i + 3) % COLORS.length], { stackgroup: 'loads', line: { width: 0.5 } })))} layout={L('W')} /></div>}
+        <Plot onClick={click} data={clean(loadKeys.map((k, i) => line(k, k.slice(5, -2), COLORS[(i + 3) % COLORS.length], { type: 'scatter', stackgroup: 'loads', line: { width: 0.5 } })))} layout={L('W')} /></div>}
       {hasData && <div className="card"><h3>Onboard data</h3>
         <Plot onClick={click} data={clean([line('storage_MB', 'stored', COLORS[5], { fill: 'tozeroy', fillcolor: 'rgba(179,136,255,0.12)' }),
           line('data_generated_MB', 'generated (cumulative)', COLORS[1]), line('data_downlinked_MB', 'downlinked (cumulative)', COLORS[2]),

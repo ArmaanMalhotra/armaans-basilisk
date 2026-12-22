@@ -47,6 +47,13 @@ const CesiumView = forwardRef<CesiumHandle, { viz: VizPayload }>(function Cesium
       fullscreenButton: true,
       infoBox: false,
       selectionIndicator: true,
+      showRenderLoopErrors: false,
+    })
+    // A transient WebGL error stops Cesium's render loop; log it and restart a few times instead of freezing.
+    let restarts = 0
+    viewer.scene.renderError.addEventListener((_scene, err) => {
+      console.warn('Cesium render error', err)
+      if (restarts++ < 5) setTimeout(() => { if (!viewer.isDestroyed()) viewer.useDefaultRenderLoop = true }, 300)
     })
     viewer.scene.globe.enableLighting = true
     viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString('#0b1a2e')
@@ -90,7 +97,7 @@ const CesiumView = forwardRef<CesiumHandle, { viz: VizPayload }>(function Cesium
       },
       point: { pixelSize: 9, color: sunColor as unknown as Cesium.Property, outlineColor: Cesium.Color.BLACK, outlineWidth: 1 },
       label: {
-        text: viz.name,
+        text: viz.name || 'spacecraft',
         font: '13px Inter, sans-serif',
         pixelOffset: new Cesium.Cartesian2(14, -14),
         fillColor: Cesium.Color.WHITE,
@@ -141,7 +148,7 @@ const CesiumView = forwardRef<CesiumHandle, { viz: VizPayload }>(function Cesium
         position: Cesium.Cartesian3.fromDegrees(tg.lon_deg, tg.lat_deg, tg.alt_m),
         point: { pixelSize: 7, color: Cesium.Color.fromCssColorString('#f8961e'), outlineColor: Cesium.Color.BLACK, outlineWidth: 1 },
         label: {
-          text: '◎ ' + tg.name,
+          text: tg.name,
           font: '11px Inter, sans-serif',
           pixelOffset: new Cesium.Cartesian2(10, -10),
           fillColor: Cesium.Color.fromCssColorString('#ffd6a5'),
