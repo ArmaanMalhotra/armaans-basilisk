@@ -1,0 +1,22 @@
+Armaan's Basilisk
+Copyright 2026 Armaan Malhotra and contributors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This software uses the following third-party components:
+
+* Basilisk astrodynamics framework (bsk), ISC License,
+  Copyright (c) Autonomous Vehicle Systems (AVS) Laboratory, University of Colorado Boulder, and LASP.
+  https://github.com/AVSLab/basilisk
+  Please cite: P. W. Kenneally, S. Piggott, H. Schaub, "Basilisk: A Flexible, Scalable and Modular
+  Astrodynamics Simulation Framework", Journal of Aerospace Information Systems 17(9):496-507, 2020,
+  doi:10.2514/1.I010762.
+* CesiumJS, Apache License 2.0, Copyright Cesium GS, Inc. and contributors. Includes Natural Earth II imagery
+  (public domain).
+* Plotly.js, MIT License. React, MIT License. js-yaml, MIT License.
+* FastAPI, Starlette, Pydantic, Uvicorn, PyYAML, NumPy: MIT/BSD licences.
+* Skyfield (validation only), MIT License, with JPL DE421 ephemeris.
+* Two-line element sets are fetched on request from CelesTrak (https://celestrak.org).
+
+This project is independent and is not affiliated with or endorsed by the University of Colorado Boulder,
+LASP, Ansys/AGI or Sedaro. It is not flight-qualified software.

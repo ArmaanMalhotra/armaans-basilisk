@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "armaans-basilisk"
+version = "0.1.0"
+description = "No-code, browser-based spacecraft mission simulation powered by Basilisk"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10,<3.15"
+dependencies = [
+  "bsk==2.12.2",
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.27",
+  "pydantic>=2.6",
+  "pyyaml>=6",
+  "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+validation = ["skyfield>=1.48"]
+dev = ["pytest>=8", "httpx>=0.27", "skyfield>=1.48"]
+
+[project.scripts]
+armaans-basilisk = "armaans_basilisk.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["armaans_basilisk*"]
+
+[tool.setuptools.package-data]
+armaans_basilisk = ["examples/*.yaml", "static/**/*", "validation_report.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

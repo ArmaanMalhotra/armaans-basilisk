@@ -1,0 +1,579 @@
+"""Validation suite: is what Armaan's Basilisk shows trustworthy?
+
+Three layers:
+  1. Translation - our scenario compiler reproduces a hand-written reference Basilisk script.
+  2. Physics vs independent answers - analytic two-body / J2 theory, and Skyfield (an independent
+     astronomy library with its own JPL ephemeris and WGS84 Earth) for the Sun, eclipses and passes.
+  3. Internal consistency - energy balance, pointing laws, load switching, Monte Carlo repeatability,
+     export round trips.
+
+`run_all()` writes armaans_basilisk/validation_report.json (shown in the app) and validation/REPORT.md.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import numpy as np
+
+from . import __version__
+from .compiler import MU_EARTH, R_EARTH
+from .engine import run_scenario
+from .schema import Scenario
+
+PKG = Path(__file__).parent
+CACHE = Path(os.environ.get("ARMAANS_BASILISK_CACHE", Path.home() / "Library" / "Caches" / "armaans_basilisk"))
+
+
+def _sc(**over) -> Scenario:
+    base = {
+        "name": "validation",
+        "simulation": {"start_utc": "2027-03-21T00:00:00Z", "duration_hours": 24, "step_s": 10},
+        "environment": {"gravity": "point_mass", "sun_gravity": False, "moon_gravity": False},
+        "orbit": {"type": "keplerian", "altitude_km": 550, "inclination_deg": 97.6, "raan_deg": 30},
+        "spacecraft": {"attitude": {"mode": "sun_pointing"}},
+        "ground_stations": [],
+    }
+    for k, v in over.items():
+        if k != "orbit" and isinstance(v, dict) and isinstance(base.get(k), dict):
+            base[k] = {**base[k], **v}
+        else:
+            base[k] = v
+    return Scenario.model_validate(base)
+
+
+def _check(cid, title, category, passed, result, tolerance, method):
+    return {"id": cid, "title": title, "category": category, "passed": bool(passed), "result": result,
+            "tolerance": tolerance, "method": method}
+
+
+# ----------------------------------------------------------------------------- layer 1
+def check_translation_power_demo(quick=False):
+    """Re-create Basilisk's own examples/scenarioPowerDemo.py by hand and compare with our compiler."""
+    from Basilisk.simulation import eclipse, simpleBattery, simplePowerSink, simpleSolarPanel, spacecraft
+    from Basilisk.utilities import SimulationBaseClass, macros, orbitalMotion, simIncludeGravBody
+
+    epoch = "2021 MAY 04 07:47:48.965 (UTC)"
+    a = R_EARTH + 400e3
+    P = 2 * math.pi * math.sqrt(a**3 / MU_EARTH)
+
+    # --- reference: written directly against the Basilisk API, mirroring scenarioPowerDemo.py (ISC, AVS Lab)
+    sim = SimulationBaseClass.SimBaseClass()
+    proc = sim.CreateNewProcess("p")
+    proc.addTask(sim.CreateNewTask("t", macros.sec2nano(1.0)))
+    sc = spacecraft.Spacecraft()
+    sc.ModelTag = "bsk-Sat"
+    gf = simIncludeGravBody.gravBodyFactory()
+    earth = gf.createEarth()
+    earth.isCentralBody = True
+    gf.createSun()
+    gf.addBodiesTo(sc)
+    spice = gf.createSpiceInterface(time=epoch)
+    spice.zeroBase = "Earth"
+    sim.AddModelToTask("t", spice, -1)
+    oe = orbitalMotion.ClassicElements()
+    oe.a, oe.e, oe.i, oe.Omega, oe.omega, oe.f = a, 0.0, 0.0, 0.0, 0.0, math.radians(75.0)
+    rN, vN = orbitalMotion.elem2rv(earth.mu, oe)
+    sc.hub.r_CN_NInit, sc.hub.v_CN_NInit = rN, vN
+    sc.hub.sigma_BNInit = [[0.1], [0.2], [-0.3]]
+    sc.hub.omega_BN_BInit = [[0.001], [-0.001], [0.001]]
+    sim.AddModelToTask("t", sc)
+    ecl = eclipse.Eclipse()
+    ecl.addSpacecraftToModel(sc.scStateOutMsg)
+    ecl.addPlanetToModel(spice.planetStateOutMsgs[0])
+    ecl.sunInMsg.subscribeTo(spice.planetStateOutMsgs[1])
+    sim.AddModelToTask("t", ecl)
+    sp = simpleSolarPanel.SimpleSolarPanel()
+    sp.stateInMsg.subscribeTo(sc.scStateOutMsg)
+    sp.sunEclipseInMsg.subscribeTo(ecl.eclipseOutMsgs[0])
+    sp.sunInMsg.subscribeTo(spice.planetStateOutMsgs[1])
+    sp.setPanelParameters([1, 0, 0], 0.2 * 0.3, 0.20)
+    sim.AddModelToTask("t", sp)
+    sink = simplePowerSink.SimplePowerSink()
+    sink.nodePowerOut = -3.0
+    sim.AddModelToTask("t", sink)
+    bat = simpleBattery.SimpleBattery()
+    bat.storageCapacity = 10.0 * 3600.0
+    bat.storedCharge_Init = 10.0 * 3600.0
+    bat.addPowerNodeToModel(sp.nodePowerOutMsg)
+    bat.addPowerNodeToModel(sink.nodePowerOutMsg)
+    sim.AddModelToTask("t", bat)
+    spLog, bLog, scLog = sp.nodePowerOutMsg.recorder(), bat.batPowerOutMsg.recorder(), sc.scStateOutMsg.recorder()
+    for r in (spLog, bLog, scLog):
+        sim.AddModelToTask("t", r)
+    sim.InitializeSimulation()
+    sim.ConfigureStopTime(macros.sec2nano(P))
+    sim.ExecuteSimulation()
+    ref_p, ref_b, ref_r = np.asarray(spLog.netPower), np.asarray(bLog.storageLevel), np.asarray(scLog.r_BN_N)
+
+    # --- ours: the equivalent scenario file
+    ours = Scenario.model_validate({
+        "simulation": {"start_utc": "2021-05-04T07:47:48.965Z", "duration_hours": P / 3600, "step_s": 1.0,
+                       "output_step_s": 1.0},
+        "environment": {"gravity": "point_mass", "sun_gravity": True, "moon_gravity": False},
+        "orbit": {"type": "keplerian", "semi_major_axis_km": a / 1e3, "eccentricity": 0, "inclination_deg": 0,
+                  "raan_deg": 0, "arg_perigee_deg": 0, "true_anomaly_deg": 75},
+        "spacecraft": {"mass_kg": 100.0, "inertia_kg_m2": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+                       "attitude": {"mode": "tumbling", "tumble_rate_deg_s": [math.degrees(0.001), -math.degrees(0.001), math.degrees(0.001)]},
+                       "solar_panels": [{"name": "p", "normal_body": [1, 0, 0], "area_m2": 0.06, "efficiency": 0.2}],
+                       "loads": [{"name": "sink", "power_W": 3.0}],
+                       "battery": {"capacity_Wh": 10.0, "initial_soc": 1.0}},
+        "ground_stations": [],
+    })
+    # the reference starts at sigma=[0.1,0.2,-0.3]; patch the same initial attitude into our build
+    from . import compiler
+
+    b = compiler.build(ours)
+    scObj = next(k for k in b.keep if type(k).__name__ == "Spacecraft")
+    scObj.hub.sigma_BNInit = [[0.1], [0.2], [-0.3]]
+    # reference used the default hub mass/inertia (identity-ish); match them exactly
+    scObj.hub.mHub = sc.hub.mHub
+    scObj.hub.IHubPntBc_B = sc.hub.IHubPntBc_B
+    b.sim.InitializeSimulation()
+    b.sim.ConfigureStopTime(b.stop_ns)
+    b.sim.ExecuteSimulation()
+    our_p = np.asarray(b.recorders["panels"][0].netPower)
+    our_b = np.asarray(b.recorders["battery"].storageLevel)
+    our_r = np.asarray(b.recorders["sc"].r_BN_N)
+    n = min(len(ref_p), len(our_p))
+    dp = float(np.max(np.abs(ref_p[:n] - our_p[:n])))
+    db = float(np.max(np.abs(ref_b[:n] - our_b[:n]))) / 3600
+    dr = float(np.max(np.linalg.norm(ref_r[:n] - our_r[:n], axis=1)))
+    ok = dp < 1e-3 and db < 1e-4 and dr < 1e-3
+    return _check("translation_power_demo", "Scenario compiler reproduces Basilisk's scenarioPowerDemo", "translation", ok,
+                  f"max |panel power diff| = {dp:.2e} W, |battery diff| = {db:.2e} Wh, |position diff| = {dr:.2e} m over {n} samples",
+                  "power < 1e-3 W, battery < 1e-4 Wh, position < 1 mm",
+                  "Hand-written copy of Basilisk's examples/scenarioPowerDemo.py vs the same mission written as a scenario file.")
+
+
+# ----------------------------------------------------------------------------- layer 2
+def kepler_propagate(r0, v0, dt, mu=MU_EARTH):
+    """Universal-variable-free elliptic propagation via classical elements (e < 1)."""
+    r0, v0 = np.asarray(r0, float), np.asarray(v0, float)
+    r = np.linalg.norm(r0)
+    v2 = v0 @ v0
+    a = 1 / (2 / r - v2 / mu)
+    h = np.cross(r0, v0)
+    evec = np.cross(v0, h) / mu - r0 / r
+    e = np.linalg.norm(evec)
+    p_hat = evec / e
+    q_hat = np.cross(h / np.linalg.norm(h), p_hat)
+    cosf = p_hat @ r0 / r
+    sinf = q_hat @ r0 / r
+    f0 = math.atan2(sinf, cosf)
+    E0 = 2 * math.atan2(math.sqrt(1 - e) * math.sin(f0 / 2), math.sqrt(1 + e) * math.cos(f0 / 2))
+    M = E0 - e * math.sin(E0) + math.sqrt(mu / a**3) * dt
+    E = M
+    for _ in range(50):
+        E -= (E - e * math.sin(E) - M) / (1 - e * math.cos(E))
+    f = 2 * math.atan2(math.sqrt(1 + e) * math.sin(E / 2), math.sqrt(1 - e) * math.cos(E / 2))
+    rr = a * (1 - e * math.cos(E))
+    return rr * (math.cos(f) * p_hat + math.sin(f) * q_hat)
+
+
+def check_two_body(quick=False):
+    hours = 6 if quick else 24
+    sc = _sc(simulation={"duration_hours": hours, "step_s": 2},
+             orbit={"type": "keplerian", "semi_major_axis_km": 10000, "eccentricity": 0.1, "inclination_deg": 33.3,
+                    "raan_deg": 48.2, "arg_perigee_deg": 347.8, "true_anomaly_deg": 85.3, "altitude_km": None})
+    r = run_scenario(sc)
+    rN = r.series["r_eci_km"] * 1e3
+    vN = r.series["v_eci_km_s"] * 1e3
+    rk = kepler_propagate(rN[0], vN[0], r.t[-1] - r.t[0])
+    err = float(np.linalg.norm(rk - rN[-1]))
+    eps = 0.5 * np.sum(vN**2, axis=1) - MU_EARTH / np.linalg.norm(rN, axis=1)
+    drift = float(np.max(np.abs(eps - eps[0]) / abs(eps[0])))
+    return [
+        _check("two_body_vs_kepler", f"Two-body orbit vs analytic Kepler solution ({hours} h, e=0.1)", "orbit",
+               err < hours / 4, f"final position error {err:.3e} m (RK4, 2 s step)", f"< {hours / 4:.1f} m (0.25 m per simulated hour)",
+               "Point-mass gravity run compared with Kepler's equation solved analytically from the same initial state."),
+        _check("two_body_energy", "Two-body specific energy conserved", "orbit", drift < 1e-8,
+               f"max relative energy drift {drift:.2e}", "< 1e-8", "Specific orbital energy along the trajectory."),
+    ]
+
+
+def _raan(r, v):
+    h = np.cross(r, v)
+    return np.degrees(np.arctan2(h[:, 0], -h[:, 1]))
+
+
+def check_j2(quick=False):
+    days = 3 if quick else 10
+    out = []
+    for cid, title, orbit in [
+        ("j2_raan_drift", "J2 nodal regression vs analytic secular rate (i=60 deg)",
+         {"type": "keplerian", "altitude_km": 700, "inclination_deg": 60, "raan_deg": 10}),
+        ("sun_sync_raan", "Sun-synchronous orbit precesses ~0.9856 deg/day",
+         {"type": "sun_synchronous", "altitude_km": 550, "ltan_hours": 10.5}),
+    ]:
+        sc = _sc(simulation={"duration_hours": 24 * days, "step_s": 30},
+                 environment={"gravity": "j2"}, orbit=orbit)
+        r = run_scenario(sc)
+        rN, vN = r.series["r_eci_km"], r.series["v_eci_km_s"]
+        om = np.unwrap(np.radians(_raan(rN, vN)))
+        P = r.summary["orbit_period_min"] * 60
+        w = r.t <= P
+        w2 = r.t >= r.t[-1] - P
+        rate = float(np.degrees(np.mean(om[w2]) - np.mean(om[w])) / ((np.mean(r.t[w2]) - np.mean(r.t[w])) / 86400))
+        if cid == "j2_raan_drift":
+            a = R_EARTH + 700e3
+            n = math.sqrt(MU_EARTH / a**3)
+            J2 = 1.0826359e-3  # GGM03S C20 -> J2
+            expected = math.degrees(-1.5 * n * J2 * (R_EARTH / a) ** 2 * math.cos(math.radians(60))) * 86400
+        else:
+            expected = 360 / 365.2422
+        rel = abs(rate - expected) / abs(expected)
+        out.append(_check(cid, title, "orbit", rel < 0.02,
+                          f"simulated {rate:.5f} deg/day vs expected {expected:.5f} deg/day ({rel*100:.2f}% difference)",
+                          "< 2%", f"{days}-day J2 run; node rate from orbit-averaged RAAN at start and end vs first-order secular theory."))
+    return out
+
+
+def _skyfield():
+    from skyfield.api import Loader
+
+    CACHE.mkdir(parents=True, exist_ok=True)
+    load = Loader(str(CACHE), verbose=False)
+    return load, load.timescale(builtin=True), load("de421.bsp")
+
+
+def check_eclipse(quick=False):
+    hours = 6 if quick else 24
+    sc = _sc(simulation={"duration_hours": hours, "step_s": 1, "output_step_s": 1},
+             environment={"gravity": "j2", "sun_gravity": True, "moon_gravity": True},
+             orbit={"type": "keplerian", "altitude_km": 500, "inclination_deg": 51.6, "raan_deg": 80})
+    r = run_scenario(sc)
+    load, ts, eph = _skyfield()
+    times = [r.start_utc + timedelta(seconds=float(x)) for x in r.t]
+    t = ts.from_datetimes(times)
+    sun = (eph["sun"] - eph["earth"]).at(t).position.m.T  # GCRS-aligned, Earth-centred
+    rs = r.series["r_eci_km"] * 1e3
+    # independent conical shadow (Earth sphere of radius R_EARTH): fraction of the solar disc visible
+    R_SUN = 695700e3
+    d_sun = sun - rs
+    ds = np.linalg.norm(d_sun, axis=1)
+    de = np.linalg.norm(rs, axis=1)
+    a_s = np.arcsin(R_SUN / ds)  # apparent radii
+    a_e = np.arcsin(R_EARTH / de)
+    sep = np.arccos(np.clip(np.sum(d_sun * (-rs), axis=1) / (ds * de), -1, 1))
+    vis = np.ones(len(rs))
+    for i in range(len(rs)):
+        s_, e_, c = a_s[i], a_e[i], sep[i]
+        if c >= s_ + e_:
+            continue
+        if c <= e_ - s_:
+            vis[i] = 0.0
+            continue
+        # area of overlap of two circles (small-angle planar approximation)
+        x = (c * c + s_ * s_ - e_ * e_) / (2 * c)
+        y = math.sqrt(max(s_ * s_ - x * x, 0))
+        A = s_ * s_ * math.acos(np.clip(x / s_, -1, 1)) + e_ * e_ * math.acos(np.clip((c - x) / e_, -1, 1)) - c * y
+        vis[i] = 1 - A / (math.pi * s_ * s_)
+    from .engine import intervals_from_mask
+
+    ind = intervals_from_mask(r.t, vis < 0.5, -vis, -0.5)
+    bsk = [(e["start_s"], e["end_s"]) for e in r.eclipses]
+    diffs = []
+    for s0, e0, *_ in ind:
+        best = min(bsk, key=lambda b: abs(b[0] - s0), default=None)
+        if best is None:
+            continue
+        diffs += [abs(best[0] - s0), abs(best[1] - e0)]
+    worst = max(diffs) if diffs else float("inf")
+    vis_diff = float(np.max(np.abs(vis - r.series["illumination"])))
+    ok = len(ind) == len(bsk) and worst < 5.0
+    return _check("eclipse_vs_independent", f"Eclipse entry/exit vs independent shadow model + Skyfield Sun ({hours} h)",
+                  "eclipse", ok,
+                  f"{len(bsk)} Basilisk eclipses vs {len(ind)} independent; worst entry/exit difference {worst:.2f} s; "
+                  f"max illumination-fraction difference {vis_diff:.3f}",
+                  "same count, edges within 5 s",
+                  "Independent conical shadow geometry using Skyfield's JPL DE421 Sun position (Basilisk uses DE430 + its own eclipse module).")
+
+
+def check_passes(quick=False):
+    hours = 24 if quick else 72
+    gs = {"name": "Chicago", "lat_deg": 41.789, "lon_deg": -87.600, "alt_m": 180, "min_elevation_deg": 10}
+    sc = _sc(simulation={"duration_hours": hours, "step_s": 1, "output_step_s": 1},
+             environment={"gravity": "j2"},
+             orbit={"type": "sun_synchronous", "altitude_km": 550, "ltan_hours": 10.5}, ground_stations=[gs])
+    r = run_scenario(sc)
+    from skyfield.api import wgs84
+
+    load, ts, eph = _skyfield()
+    t = ts.from_datetimes([r.start_utc + timedelta(seconds=float(x)) for x in r.t])
+    site = wgs84.latlon(gs["lat_deg"], gs["lon_deg"], elevation_m=gs["alt_m"])
+    gpos = site.at(t).position.m.T  # GCRS station position
+    # local vertical (geodetic) in GCRS: rotate the ITRS normal using Skyfield's frame
+    from skyfield.framelib import itrs
+
+    lat, lon = math.radians(gs["lat_deg"]), math.radians(gs["lon_deg"])
+    up_itrs = np.array([math.cos(lat) * math.cos(lon), math.cos(lat) * math.sin(lon), math.sin(lat)])
+    R = itrs.rotation_at(t)  # (3,3,n): GCRS -> ITRS
+    up = np.einsum("jin,j->ni", R, up_itrs)  # ITRS -> GCRS is the transpose
+    rel = r.series["r_eci_km"] * 1e3 - gpos
+    el = np.degrees(np.arcsin(np.sum(rel * up, axis=1) / np.linalg.norm(rel, axis=1)))
+    from .engine import intervals_from_mask
+
+    ind = [(s, e) for s, e, cs, ce in intervals_from_mask(r.t, el >= 10, el, 10) if not (cs or ce)]
+    bsk = [(p["aos_s"], p["los_s"], p["max_elevation_deg"]) for p in r.passes if not p["truncated"]]
+    edge, maxel = [], []
+    for s0, e0 in ind:
+        best = min(bsk, key=lambda b: abs(b[0] - s0), default=None)
+        if best is None or abs(best[0] - s0) > 300:
+            continue
+        edge += [abs(best[0] - s0), abs(best[1] - e0)]
+        sel = (r.t >= s0) & (r.t <= e0)
+        maxel.append(abs(best[2] - el[sel].max()))
+    worst = max(edge) if edge else float("inf")
+    worst_el = max(maxel) if maxel else float("inf")
+    ok = abs(len(ind) - len(bsk)) <= 1 and worst < 30 and worst_el < 1.0
+    return _check("passes_vs_skyfield", f"Ground-station passes vs Skyfield/WGS84 ({hours} h, Chicago, 10 deg mask)", "passes", ok,
+                  f"{len(bsk)} Basilisk passes vs {len(ind)} independent; worst AOS/LOS difference {worst:.1f} s; "
+                  f"worst max-elevation difference {worst_el:.3f} deg",
+                  "pass count within 1 (grazing passes), AOS/LOS within 30 s, max elevation within 1 deg (spherical vs ellipsoidal Earth)",
+                  "Basilisk groundLocation (spherical Earth, IAU_EARTH rotation) vs Skyfield station on the WGS84 ellipsoid "
+                  "with IERS-based Earth rotation, using the same spacecraft positions.")
+
+
+def check_solar_panel(quick=False):
+    sc = _sc(simulation={"duration_hours": 6 if quick else 24, "step_s": 10},
+             environment={"gravity": "j2", "sun_gravity": True},
+             spacecraft={"attitude": {"mode": "sun_pointing", "pointing_axis_body": [0, 0, 1]},
+                         "solar_panels": [{"name": "p", "normal_body": [0, 0, 1], "area_m2": 0.1, "efficiency": 0.3}],
+                         "loads": [{"name": "l", "power_W": 1.0}]})
+    r = run_scenario(sc)
+    load, ts, eph = _skyfield()
+    t = ts.from_datetimes([r.start_utc + timedelta(seconds=float(x)) for x in r.t])
+    sun = (eph["sun"] - eph["earth"]).at(t).position.m.T
+    d = np.linalg.norm(sun - r.series["r_eci_km"] * 1e3, axis=1)
+    expected = 1361.0 * (149597870693.0 / d) ** 2 * 0.1 * 0.3 * r.series["illumination"]
+    sunlit = (r.series["illumination"] > 0.999) & (r.t > r.t[0])
+    rel = float(np.max(np.abs(r.series["generated_W"][sunlit] - expected[sunlit]) / expected[sunlit]))
+    return _check("solar_panel_analytic", "Sun-pointed panel power vs analytic flux x area x efficiency", "power", rel < 1e-3,
+                  f"max relative difference in full sun {rel:.2e}", "< 0.1%",
+                  "P = 1361 W/m^2 x (1 AU / d)^2 x A x eta with d from Skyfield's ephemeris.")
+
+
+def check_battery_balance(quick=False):
+    sc = Scenario.model_validate(__import__("yaml").safe_load((PKG / "examples" / "04_tumbling_safe_mode.yaml").read_text()))
+    sc = sc.model_copy(update={"simulation": sc.simulation.model_copy(update={"duration_hours": 6 if quick else 24,
+                                                                              "output_step_s": 2})})
+    r = run_scenario(sc)
+    cap = sc.spacecraft.battery.capacity_Wh
+    e = sc.spacecraft.battery.initial_soc * cap
+    net = r.series["generated_W"] - r.series["consumed_W"]
+    stored = [e]
+    for i in range(1, len(r.t)):
+        e = min(cap, max(0.0, e + net[i - 1] * (r.t[i] - r.t[i - 1]) / 3600))
+        stored.append(e)
+    diff = float(np.max(np.abs(np.array(stored) - r.series["battery_Wh"])))
+    return _check("battery_energy_balance", "Battery charge equals integrated net power (with capacity limits)", "power",
+                  diff < 0.02 * cap * 0 + 0.05, f"max difference {diff:.4f} Wh (capacity {cap} Wh)", "< 0.05 Wh",
+                  "Independent Euler integration of (generated - consumed) power, clamped to [0, capacity].")
+
+
+def check_pointing(quick=False):
+    h = 3 if quick else 12
+    res = []
+    r = run_scenario(_sc(simulation={"duration_hours": h, "step_s": 10}, environment={"gravity": "j2", "sun_gravity": True}))
+    sun_err = float(np.max(r.series["pointing_axis_sun_angle_deg"][2:]))
+    r2 = run_scenario(_sc(simulation={"duration_hours": h, "step_s": 10}, environment={"gravity": "j2"},
+                          spacecraft={"attitude": {"mode": "nadir_pointing", "pointing_axis_body": [0, 0, 1],
+                                                   "secondary_axis_body": [1, 0, 0]}}))
+    nad_err = float(np.max(r2.series["pointing_axis_nadir_angle_deg"][2:]))
+    # secondary axis (+X) should lie along the velocity direction for a near-circular orbit
+    from .engine import mrp_to_dcm
+
+    BN = mrp_to_dcm(r2.series["sigma_BN"])
+    x_N = BN[:, 0, :]  # first row of [BN] = body x expressed in N
+    v = r2.series["v_eci_km_s"] / np.linalg.norm(r2.series["v_eci_km_s"], axis=1)[:, None]
+    vel_err = float(np.max(np.degrees(np.arccos(np.clip(np.sum(x_N[2:] * v[2:], axis=1), -1, 1)))))
+    gs = {"name": "Chicago", "lat_deg": 41.789, "lon_deg": -87.6, "alt_m": 180, "min_elevation_deg": 10}
+    r3 = run_scenario(_sc(simulation={"duration_hours": 24, "step_s": 5}, environment={"gravity": "j2"},
+                          orbit={"type": "sun_synchronous", "altitude_km": 550, "ltan_hours": 10.5},
+                          spacecraft={"attitude": {"mode": "ground_station_tracking", "pointing_axis_body": [0, 0, 1]}},
+                          ground_stations=[gs]))
+    # station position in N from Basilisk's own Earth rotation: compare the body axis to the line of sight
+    rE = r3.series["r_ecef_m"]
+    lat, lon = math.radians(gs["lat_deg"]), math.radians(gs["lon_deg"])
+    st_E = (R_EARTH + gs["alt_m"]) * np.array([math.cos(lat) * math.cos(lon), math.cos(lat) * math.sin(lon), math.sin(lat)])
+    los_E = st_E - rE
+    los_E /= np.linalg.norm(los_E, axis=1)[:, None]
+    q = r3.series["q_body_to_ecef_xyzw"]
+    # rotate body +Z by quaternion q (x,y,z,w)
+    x, y, z, w = q.T
+    zb = np.stack([2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)], axis=1)
+    gs_err = float(np.max(np.degrees(np.arccos(np.clip(np.sum(zb[2:] * los_E[2:], axis=1), -1, 1)))))
+    ok = sun_err < 0.01 and nad_err < 0.01 and vel_err < 0.1 and gs_err < 0.25
+    res.append(_check("pointing_accuracy", "Ideal pointing laws: sun, nadir (+flight direction), ground-station tracking",
+                      "attitude", ok,
+                      f"sun {sun_err:.2e} deg, nadir {nad_err:.2e} deg, flight-direction {vel_err:.2e} deg, "
+                      f"station line-of-sight {gs_err:.2e} deg (via the body->ECEF quaternion used by the 3D view)",
+                      "sun/nadir < 0.01 deg, flight direction < 0.1 deg, station < 0.25 deg (5 s step; reference extrapolated one step by finite differences)",
+                      "Pointing-axis angles recomputed from the recorded attitude; the station check also validates the "
+                      "body->Earth-fixed quaternion conversion that drives the 3D viewer."))
+    return res
+
+
+def check_rw(quick=False):
+    import yaml
+
+    sc = Scenario.model_validate(yaml.safe_load((PKG / "examples" / "03_3u_reaction_wheels.yaml").read_text()))
+    r = run_scenario(sc)
+    pe = r.series["pointing_error_deg"]
+    settle = r.t > 1200
+    worst = float(pe[settle].max())
+    wheels = float(np.mean(r.series["wheels_W"]))
+    return _check("rw_convergence", "Reaction-wheel MRP feedback settles on the sun-pointing target", "attitude",
+                  worst < 0.5, f"max pointing error after 20 min {worst:.3f} deg; mean wheel power {wheels:.2f} W",
+                  "< 0.5 deg after 20 min", "Closed-loop example 03 (Basilisk mrpFeedback + rwMotorTorque + reaction wheels).")
+
+
+def check_load_switching(quick=False):
+    gs = {"name": "Chicago", "lat_deg": 41.789, "lon_deg": -87.6, "alt_m": 180, "min_elevation_deg": 10}
+    r = run_scenario(_sc(simulation={"duration_hours": 24, "step_s": 5},
+                         environment={"gravity": "j2", "sun_gravity": True},
+                         orbit={"type": "sun_synchronous", "altitude_km": 550, "ltan_hours": 10.5},
+                         spacecraft={"loads": [{"name": "radio", "power_W": 5, "when": "ground_pass"},
+                                               {"name": "heater", "power_W": 2, "when": "eclipse"},
+                                               {"name": "camera", "power_W": 3, "when": "sunlight"}]},
+                         ground_stations=[gs]))
+    el = r.series["elevation:Chicago_deg"]
+    il = r.series["illumination"]
+    # loads switch on the step after the condition is seen (module ordering) -> compare with a 1-sample lag
+    radio_on = r.series["load:radio_W"][1:] > 0
+    heater_on = r.series["load:heater_W"][1:] > 0
+    cam_on = r.series["load:camera_W"][1:] > 0
+    exp_radio = el[:-1] >= 10
+    mism_r = int(np.sum(radio_on != exp_radio))
+    mism_h = int(np.sum(heater_on != (il[:-1] <= 0.5)))
+    mism_c = int(np.sum(cam_on != (il[:-1] > 0.5)))
+    tot = len(radio_on)
+    ok = mism_r <= 2 * max(1, r.summary["passes_total"]) and mism_h <= 2 * r.summary["eclipses"] + 2 and mism_c <= 2 * r.summary["eclipses"] + 2
+    return _check("load_switching", "Conditional loads switch with passes / eclipse / sunlight", "power", ok,
+                  f"mismatched samples: radio {mism_r}, heater {mism_h}, camera {mism_c} of {tot} (edge samples only)",
+                  "<= 2 edge samples per pass/eclipse", "Load power compared with the access and illumination flags.")
+
+
+def check_mc_repeat(quick=False):
+    from . import montecarlo
+
+    sc = Scenario.model_validate(__import__("yaml").safe_load((PKG / "examples" / "04_tumbling_safe_mode.yaml").read_text()))
+    sc = sc.model_copy(update={"simulation": sc.simulation.model_copy(update={"duration_hours": 3}),
+                               "monte_carlo": sc.monte_carlo.model_copy(update={"runs": 3})})
+    p1, p2 = montecarlo.plan(sc), montecarlo.plan(sc)
+    sj = sc.model_dump(mode="json")
+    a = [montecarlo.run_case(sj, c)["metrics"]["min_soc"] for c in p1]
+    b = [montecarlo.run_case(sj, c)["metrics"]["min_soc"] for c in p2]
+    ok = p1 == p2 and a == b
+    return _check("mc_reproducible", "Monte Carlo cases are exactly reproducible from the seed", "monte_carlo", ok,
+                  f"identical plans: {p1 == p2}; identical results: {a == b}", "bit-for-bit",
+                  "Same scenario + seed planned and run twice.")
+
+
+def check_oem_roundtrip(quick=False):
+    from .exports import to_oem
+
+    r = run_scenario(_sc(simulation={"duration_hours": 2, "step_s": 10}))
+    lines = [l for l in to_oem(r).splitlines() if l[:2].isdigit()]
+    first = np.array([float(x) for x in lines[0].split()[1:4]])
+    last = np.array([float(x) for x in lines[-1].split()[1:4]])
+    err = max(np.linalg.norm(first - r.series["r_eci_km"][0]), np.linalg.norm(last - r.series["r_eci_km"][-1])) * 1e3
+    ok = len(lines) == len(r.t) and err < 0.01
+    return _check("export_oem_roundtrip", "CCSDS OEM export round-trips the trajectory", "exports", ok,
+                  f"{len(lines)} records for {len(r.t)} samples; max position error {err:.4f} m", "< 1 cm",
+                  "Parse the exported OEM and compare with the internal series.")
+
+
+def check_operations(quick=False):
+    """Data budget conservation, injected failures and load shedding."""
+    out = []
+    st = {"name": "Svalbard", "lat_deg": 78.23, "lon_deg": 15.39, "alt_m": 450, "min_elevation_deg": 5}
+    sc = _sc(simulation={"duration_hours": 24, "step_s": 10},
+             orbit={"type": "sun_synchronous", "altitude_km": 550, "ltan_hours": 10.5},
+             ground_stations=[st],
+             spacecraft={"attitude": {"mode": "sun_pointing"},
+                         "solar_panels": [{"name": "a", "normal_body": [0, 0, 1], "area_m2": 0.02, "efficiency": 0.3},
+                                          {"name": "b", "normal_body": [0, 0, 1], "area_m2": 0.02, "efficiency": 0.3}],
+                         "loads": [{"name": "bus", "power_W": 3, "when": "always"},
+                                   {"name": "payload", "power_W": 8, "when": "always", "min_soc": 0.6,
+                                    "data_rate_kbps": 50}],
+                         "battery": {"capacity_Wh": 20, "initial_soc": 0.9, "min_soc_alarm": 0.2},
+                         "comms": {"enabled": True, "downlink_rate_kbps": 1000, "storage_capacity_MB": 200,
+                                   "initial_storage_MB": 10, "housekeeping_kbps": 1, "transmitter_power_W": 5}},
+             failures=[{"type": "panel_failure", "target": "a", "start_hours": 6, "end_hours": 9},
+                       {"type": "station_outage", "start_hours": 12, "end_hours": 15}])
+    r = run_scenario(sc)
+    S, t = r.series, r.t
+    bal = 10 + S["data_generated_MB"] - S["data_downlinked_MB"] - S["data_lost_MB"] - S["storage_MB"]
+    err = float(np.max(np.abs(bal)))
+    out.append(_check("data_budget_conservation", "Data budget closes: initial + generated = downlinked + stored + lost",
+                      "operations", err < 1e-6, f"max imbalance {err:.2e} MB over {len(t)} samples",
+                      "< 1e-6 MB", "Bookkeeping identity checked at every output sample."))
+    tx = S["tx_on"] > 0.5
+    in_pass = np.zeros(len(t), bool)
+    for p_ in r.passes:
+        if p_.get("kind", "station") == "station" and not p_.get("unavailable"):
+            in_pass |= (t >= p_["aos_s"] - 20) & (t <= p_["los_s"] + 20)
+    outage = (t >= 12 * 3600) & (t < 15 * 3600)
+    ok_tx = (not np.any(tx & ~in_pass)) and (not np.any(tx & outage))
+    out.append(_check("downlink_only_in_passes", "Downlink happens only during usable passes (and never in an outage)",
+                      "operations", ok_tx, f"{int(tx.sum())} transmitting samples; outside passes: "
+                      f"{int(np.sum(tx & ~in_pass))}; during outage: {int(np.sum(tx & outage))}", "0 and 0",
+                      "Transmitter state vs pass windows from groundLocation and the injected outage window."))
+    pa = S["panel:a_W"]
+    win = (t > 6 * 3600 + 20) & (t < 9 * 3600 - 20)
+    after = (t > 9 * 3600 + 20) & (S["illumination"] > 0.99)
+    ok_pf = float(np.max(pa[win])) == 0.0 and float(np.max(pa[after])) > 1.0
+    out.append(_check("panel_failure_injection", "Injected panel failure removes that panel's power only in its window",
+                      "operations", ok_pf, f"max power in window {np.max(pa[win]):.3f} W; after recovery "
+                      f"{np.max(pa[after]):.2f} W", "0 W inside, > 1 W after",
+                      "Panel power series from Basilisk's simpleSolarPanel with the node status switched off."))
+    pl = S["load:payload_W"]
+    soc = S["soc"]
+    # one-step lag: compare the payload state with the previous sample's charge
+    bad_on = np.sum((pl[1:] > 0) & (soc[:-1] < 0.6 - 1e-3))
+    shed = bool(np.any(pl == 0))
+    out.append(_check("load_shedding", "Payload is shed below its minimum charge (with hysteresis)", "operations",
+                      bad_on == 0 and shed, f"samples on while below 60 %: {int(bad_on)}; payload shed for "
+                      f"{float(np.mean(pl == 0)) * 100:.1f}% of the run", "0 samples on below threshold, and shedding occurs",
+                      "Load power vs battery state of charge from the previous step."))
+    return out
+
+
+CHECKS = [check_translation_power_demo, check_two_body, check_j2, check_eclipse, check_passes, check_solar_panel,
+          check_battery_balance, check_pointing, check_rw, check_load_switching, check_mc_repeat, check_oem_roundtrip,
+          check_operations]
+
+
+def run_all(quick=False, write=True) -> dict:
+    from Basilisk import __version__ as bsk
+
+    checks = []
+    t0 = time.time()
+    for fn in CHECKS:
+        try:
+            res = fn(quick=quick)
+        except Exception as exc:  # a crash is a failure, reported clearly
+            res = _check(fn.__name__.replace("check_", ""), fn.__name__, "error", False, f"{type(exc).__name__}: {exc}", "-", "-")
+        checks += res if isinstance(res, list) else [res]
+    rep = {"generated": datetime.now(timezone.utc).isoformat(), "basilisk_version": bsk, "tool_version": __version__,
+           "quick": quick, "wall_time_s": round(time.time() - t0, 1), "checks": checks,
+           "passed": sum(c["passed"] for c in checks), "total": len(checks)}
+    if write:
+        (PKG / "validation_report.json").write_text(json.dumps(rep, indent=1))
+        md = ["# Validation report", "", f"Generated {rep['generated']} with Basilisk {bsk}, Armaan's Basilisk {__version__}"
+              + (" (quick mode)" if quick else "") + ".", "",
+              f"**{rep['passed']} / {rep['total']} checks passed.**", "",
+              "| Check | Result | Tolerance | Pass |", "|---|---|---|---|"]
+        for c in checks:
+            md.append(f"| **{c['title']}**<br><sub>{c['method']}</sub> | {c['result']} | {c['tolerance']} | {'✅' if c['passed'] else '❌'} |")
+        out = PKG.parent / "validation"
+        out.mkdir(exist_ok=True)
+        (out / "REPORT.md").write_text("\n".join(md) + "\n")
+    return rep

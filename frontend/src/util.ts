@@ -1,0 +1,165 @@
+import type { DispersionParam, GroundStation, SolarPanel, Vec3 } from './types'
+
+// ------------------------------------------------------------------ share links
+function b64urlEncode(bytes: Uint8Array): string {
+  let s = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+function b64urlDecode(s: string): Uint8Array {
+  const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4))
+  const out = new Uint8Array(b.length)
+  for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i)
+  return out
+}
+async function streamBytes(input: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {
+  const res = new Response(new Blob([input as BlobPart]).stream().pipeThrough(stream as any))
+  return new Uint8Array(await res.arrayBuffer())
+}
+export async function encodeShare(obj: unknown): Promise<string> {
+  const raw = new TextEncoder().encode(JSON.stringify(obj))
+  return b64urlEncode(await streamBytes(raw, new CompressionStream('deflate-raw')))
+}
+export async function decodeShare(s: string): Promise<any> {
+  const raw = await streamBytes(b64urlDecode(s), new DecompressionStream('deflate-raw'))
+  return JSON.parse(new TextDecoder().decode(raw))
+}
+
+// ------------------------------------------------------------------ downloads
+export function downloadText(filename: string, text: string, mime = 'text/plain') {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+
+// ------------------------------------------------------------------ formatting
+export const fmt = (v: unknown, digits = 2): string => {
+  if (v === null || v === undefined) return '—'
+  if (typeof v === 'boolean') return v ? 'yes' : 'no'
+  if (typeof v === 'number') {
+    if (!isFinite(v)) return String(v)
+    if (Math.abs(v) >= 1e5 || (Math.abs(v) < 1e-3 && v !== 0)) return v.toExponential(digits)
+    return Number(v.toFixed(digits)).toString()
+  }
+  return String(v)
+}
+export const pct = (v: number | null | undefined, digits = 1) => (v === null || v === undefined ? '—' : `${(v * 100).toFixed(digits)}%`)
+export const utcShort = (iso: string) => iso.replace('T', ' ').replace(/\.\d+Z?$/, '').replace(/Z$/, '') + ' UTC'
+
+// ------------------------------------------------------------------ flatten for diffs
+export function flatten(obj: any, prefix = '', out: Record<string, string> = {}): Record<string, string> {
+  if (Array.isArray(obj)) {
+    if (obj.every((x) => typeof x !== 'object' || x === null)) {
+      out[prefix] = JSON.stringify(obj)
+    } else {
+      obj.forEach((v, i) => flatten(v, `${prefix}[${i}]`, out))
+      if (obj.length === 0) out[prefix] = '[]'
+    }
+  } else if (obj && typeof obj === 'object') {
+    for (const [k, v] of Object.entries(obj)) flatten(v, prefix ? `${prefix}.${k}` : k, out)
+  } else {
+    out[prefix] = obj === null || obj === undefined ? '—' : String(obj)
+  }
+  return out
+}
+
+// ------------------------------------------------------------------ presets
+export const FORM_FACTORS: Record<string, { mass: number; inertia: Vec3 }> = {
+  '1U': { mass: 1.33, inertia: [0.0022, 0.0022, 0.0022] },
+  '3U': { mass: 4, inertia: [0.0335, 0.0335, 0.0067] },
+  '6U': { mass: 10, inertia: [0.13, 0.1, 0.05] },
+  '12U': { mass: 20, inertia: [0.33, 0.27, 0.17] },
+}
+
+// box dimensions in metres for the 3D model
+export const FORM_DIMS: Record<string, Vec3> = {
+  '1U': [0.1, 0.1, 0.1],
+  '3U': [0.1, 0.1, 0.34],
+  '6U': [0.2, 0.1, 0.34],
+  '12U': [0.2, 0.2, 0.34],
+  custom: [0.3, 0.3, 0.3],
+}
+
+export const AXES: { label: string; v: Vec3 }[] = [
+  { label: '+X', v: [1, 0, 0] }, { label: '−X', v: [-1, 0, 0] },
+  { label: '+Y', v: [0, 1, 0] }, { label: '−Y', v: [0, -1, 0] },
+  { label: '+Z', v: [0, 0, 1] }, { label: '−Z', v: [0, 0, -1] },
+]
+export const axisLabel = (v: Vec3) => AXES.find((a) => a.v.every((x, i) => x === v[i]))?.label ?? 'custom'
+
+export const PANEL_PRESETS: { label: string; panels: SolarPanel[] }[] = [
+  {
+    label: 'Deployable wings (2 × 0.06 m² on +Z)',
+    panels: [
+      { name: 'wing_1', normal_body: [0, 0, 1], area_m2: 0.06, efficiency: 0.28 },
+      { name: 'wing_2', normal_body: [0, 0, 1], area_m2: 0.06, efficiency: 0.28 },
+    ],
+  },
+  {
+    label: '3U body-mounted (4 long faces, 0.03 m²)',
+    panels: [
+      { name: '+X', normal_body: [1, 0, 0], area_m2: 0.03, efficiency: 0.28 },
+      { name: '−X', normal_body: [-1, 0, 0], area_m2: 0.03, efficiency: 0.28 },
+      { name: '+Y', normal_body: [0, 1, 0], area_m2: 0.03, efficiency: 0.28 },
+      { name: '−Y', normal_body: [0, -1, 0], area_m2: 0.03, efficiency: 0.28 },
+    ],
+  },
+  {
+    label: '6U body-mounted (2 × 0.066 + 2 × 0.033 m²)',
+    panels: [
+      { name: '+X', normal_body: [1, 0, 0], area_m2: 0.066, efficiency: 0.29 },
+      { name: '−X', normal_body: [-1, 0, 0], area_m2: 0.066, efficiency: 0.29 },
+      { name: '+Y', normal_body: [0, 1, 0], area_m2: 0.033, efficiency: 0.29 },
+      { name: '−Y', normal_body: [0, -1, 0], area_m2: 0.033, efficiency: 0.29 },
+    ],
+  },
+]
+
+export const STATION_PRESETS: GroundStation[] = [
+  { name: 'Chicago (UChicago)', lat_deg: 41.789, lon_deg: -87.6, alt_m: 180, min_elevation_deg: 10 },
+  { name: 'Boulder', lat_deg: 40.015, lon_deg: -105.2705, alt_m: 1655, min_elevation_deg: 10 },
+  { name: 'Wallops', lat_deg: 37.94, lon_deg: -75.46, alt_m: 10, min_elevation_deg: 10 },
+  { name: 'Svalbard', lat_deg: 78.23, lon_deg: 15.39, alt_m: 450, min_elevation_deg: 5 },
+  { name: 'Fairbanks', lat_deg: 64.86, lon_deg: -147.85, alt_m: 150, min_elevation_deg: 5 },
+  { name: 'Kiruna', lat_deg: 67.86, lon_deg: 20.96, alt_m: 400, min_elevation_deg: 5 },
+  { name: 'Hartebeesthoek', lat_deg: -25.89, lon_deg: 27.69, alt_m: 1540, min_elevation_deg: 10 },
+  { name: 'Tokyo', lat_deg: 35.68, lon_deg: 139.77, alt_m: 40, min_elevation_deg: 10 },
+  { name: 'Santiago', lat_deg: -33.45, lon_deg: -70.67, alt_m: 570, min_elevation_deg: 10 },
+  { name: 'McMurdo', lat_deg: -77.85, lon_deg: 166.67, alt_m: 10, min_elevation_deg: 5 },
+]
+
+export const DISPERSION_INFO: Record<DispersionParam, string> = {
+  'battery.initial_soc': 'Battery charge at the start (0–1).',
+  'battery.capacity_Wh': 'Usable battery capacity (Wh) — e.g. cell ageing or tolerance.',
+  'panels.efficiency_scale': 'Multiplier on every panel efficiency (1 = nominal).',
+  'panels.area_scale': 'Multiplier on every panel area (1 = nominal), e.g. partial deployment.',
+  'loads.power_scale': 'Multiplier on every load power (1 = nominal) — power-budget uncertainty.',
+  'spacecraft.mass_kg': 'Spacecraft mass (inertia scales with it).',
+  'orbit.raan_deg': 'Orbit plane orientation (RAAN), e.g. unknown launch slot. Keplerian orbits only.',
+  'orbit.altitude_km': 'Orbit altitude (km), e.g. launch insertion error.',
+  'orbit.inclination_deg': 'Inclination (deg). Keplerian orbits only.',
+  'orbit.true_anomaly_deg': 'Starting position along the orbit (deg).',
+  'orbit.ltan_hours': 'Local time of ascending node (h). Sun-synchronous orbits only.',
+  'simulation.start_offset_days': 'Shift the start date by this many days (season / launch date).',
+  'attitude.pointing_error_deg': 'A fixed pointing-axis tilt (deg) — attitude knowledge/control error.',
+  'payloads.data_rate_scale': 'Multiplier on every payload data rate (1 = nominal).',
+  'comms.downlink_rate_kbps': 'Downlink data rate (kbit/s) — radio choice or link margin.',
+  'comms.storage_capacity_MB': 'Onboard storage size (MB).',
+}
+
+export const DISPERSION_PARAMS = Object.keys(DISPERSION_INFO) as DispersionParam[]
+
+export const deepClone = <T,>(x: T): T => JSON.parse(JSON.stringify(x))
+
+/** Immutable update by dotted path, e.g. setPath(s, 'spacecraft.battery.capacity_Wh', 40). */
+export function setPath<T>(obj: T, path: string, value: unknown): T {
+  const copy: any = deepClone(obj)
+  const parts = path.split('.')
+  let cur = copy
+  for (let i = 0; i < parts.length - 1; i++) cur = cur[parts[i]]
+  cur[parts[parts.length - 1]] = value
+  return copy
+}

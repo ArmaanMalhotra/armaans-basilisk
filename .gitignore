@@ -1,0 +1,17 @@
+# environments / builds
+.venv/
+venv/
+frontend/node_modules/
+frontend/dist/
+site/
+armaans_basilisk/static/
+*.egg-info/
+__pycache__/
+*.pyc
+.pytest_cache/
+# secrets / local
+.env
+.env.*
+*.pem
+.DS_Store
+.claude/
