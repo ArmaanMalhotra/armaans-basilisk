@@ -45,7 +45,8 @@ export async function detectBackend(): Promise<'live' | 'demo'> {
     // Only probe a local engine if asked to (?engine=URL, as opened by `armaans-basilisk serve`) or if this
     // browser connected before - so ordinary demo visitors don't get a local-network permission prompt.
     const requested = params.get('engine')
-    const candidates = [''].concat(requested ? [requested] : localStorage.getItem(ENGINE_KEY) ? [savedEngineUrl()] : [])
+    const sameOrigin = location.hostname.endsWith('github.io') ? [] : ['']
+    const candidates = sameOrigin.concat(requested ? [requested] : localStorage.getItem(ENGINE_KEY) ? [savedEngineUrl()] : [])
     for (const c of candidates) {
       if (await probe(c)) {
         BASE = c.replace(/\/+$/, '')
