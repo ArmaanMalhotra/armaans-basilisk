@@ -18,6 +18,7 @@ const CesiumView = forwardRef<CesiumHandle, { viz: VizPayload }>(function Cesium
   const satRef = useRef<Cesium.Entity | null>(null)
   const [follow, setFollow] = useState(false)
   const [showAxis, setShowAxis] = useState(true)
+  const [lighting, setLighting] = useState(false)
   const axisRef = useRef<Cesium.Entity | null>(null)
 
   useImperativeHandle(ref, () => ({
@@ -55,7 +56,7 @@ const CesiumView = forwardRef<CesiumHandle, { viz: VizPayload }>(function Cesium
       console.warn('Cesium render error', err)
       if (restarts++ < 5) setTimeout(() => { if (!viewer.isDestroyed()) viewer.useDefaultRenderLoop = true }, 300)
     })
-    viewer.scene.globe.enableLighting = true
+    viewer.scene.globe.enableLighting = false
     viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString('#0b1a2e')
     viewerRef.current = viewer
 
@@ -223,11 +224,17 @@ const CesiumView = forwardRef<CesiumHandle, { viz: VizPayload }>(function Cesium
     if (axisRef.current) axisRef.current.show = showAxis
   }, [showAxis, viz])
 
+  useEffect(() => {
+    const v = viewerRef.current
+    if (v && !v.isDestroyed()) v.scene.globe.enableLighting = lighting
+  }, [lighting, viz])
+
   return (
     <div className="cesium-wrap">
       <div className="cesium-toolbar">
         <label><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Follow spacecraft</label>
         <label><input type="checkbox" checked={showAxis} onChange={(e) => setShowAxis(e.target.checked)} /> Pointing axis</label>
+        <label><input type="checkbox" checked={lighting} onChange={(e) => setLighting(e.target.checked)} /> Day/night shading</label>
         <span className="legend-dot" style={{ background: '#ffd23c' }} /> sunlit
         <span className="legend-dot" style={{ background: '#3a7bff' }} /> eclipse
         <span className="legend-dot" style={{ background: '#5dff8a' }} /> ground contact
