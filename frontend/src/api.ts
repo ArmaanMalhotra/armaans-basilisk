@@ -40,12 +40,17 @@ async function probe(base: string): Promise<boolean> {
 
 /** Find an engine: same origin first, then the saved/local URL. Falls back to demo mode. */
 export async function detectBackend(): Promise<'live' | 'demo'> {
-  const forced = new URLSearchParams(location.search).get('demo')
-  if (forced === null) {
-    for (const c of ['', savedEngineUrl()]) {
+  const params = new URLSearchParams(location.search)
+  if (params.get('demo') === null) {
+    // Only probe a local engine if asked to (?engine=URL, as opened by `armaans-basilisk serve`) or if this
+    // browser connected before - so ordinary demo visitors don't get a local-network permission prompt.
+    const requested = params.get('engine')
+    const candidates = [''].concat(requested ? [requested] : localStorage.getItem(ENGINE_KEY) ? [savedEngineUrl()] : [])
+    for (const c of candidates) {
       if (await probe(c)) {
-        BASE = c
+        BASE = c.replace(/\/+$/, '')
         MODE = 'live'
+        if (c) localStorage.setItem(ENGINE_KEY, BASE)
         return MODE
       }
     }

@@ -45,7 +45,7 @@ def main(argv=None):
         url = f"http://{a.host}:{a.port}"
         print(f"Armaan's Basilisk running at {url}  (Ctrl+C to stop)")
         if not (Path(__file__).parent / "static" / "index.html").exists():
-            url = "https://armaanmalhotra.github.io/armaans-basilisk/"
+            url = f"https://armaanmalhotra.github.io/armaans-basilisk/?engine=http://{a.host}:{a.port}"
             print(f"No local web UI built - opening the hosted UI, which connects to this engine: {url}")
         if not a.no_browser:
             import threading
