@@ -207,3 +207,10 @@ details pre { white-space: pre-wrap; font-size: 12px; }
   .charts { grid-template-columns: 1fr; }
   .topbar { flex-wrap: wrap; gap: 10px; }
 }
+
+.mission-tour {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px;
+  background: #112534; border-bottom: 1px solid var(--line); padding: 12px 20px;
+}
+.mission-tour .small { margin-top: 4px; color: #bacbdb; }
+.mission-tour a { font-weight: 600; }

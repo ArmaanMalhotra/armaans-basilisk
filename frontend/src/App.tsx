@@ -141,6 +141,16 @@ export default function App() {
         </div>
       </header>
 
+      {mode === 'demo' && page === 'build' && (
+        <aside className="mission-tour" aria-label="Sample mission">
+          <div><strong>What if a solar panel fails?</strong>
+            <div className="small">Explore 48 simulated hours on a 6U satellite. The panel goes offline at hour 12.</div>
+          </div>
+          <a href="#/run/06_eo_6u_imaging_downlink">View mission →</a>
+          <a href="#/mc/mc_06_eo_6u_imaging_downlink">Compare 100 runs</a>
+        </aside>
+      )}
+
       {showConnect && mode === 'demo' && (
         <div className="connect card">
           <h3>Run your own simulations</h3>

@@ -36,7 +36,7 @@
 | **Works on** | Win x64, Apple Silicon, Linux [2]. **Not** Intel Mac or Chromebook without Docker | Anything with a browser | Anything with a modern browser |
 | **Privacy / export control** | Data never leaves the laptop. Good for ITAR-sensitive team data | We hold user data → responsibility, accounts, abuse handling | Data stays in the browser |
 | **Monte Carlo** | Limited by laptop cores (fine for N≤1000) | Elastic | Single-threaded; threads/multiprocessing don't work in Pyodide [10] |
-| **Vibecoding difficulty** | Low | Medium (deploy, security, quotas) | **Very high** (C++ cross-compilation) |
+| **Implementation complexity** | Low | Medium (deploy, security, quotas) | **Very high** (C++ cross-compilation) |
 | **Main risk** | Install friction on odd machines | Ongoing cost, abuse, uptime | May never fully work; large downloads |
 
 #### (a) Local app — packaging choices
@@ -132,7 +132,7 @@ Why this shape works:
 
 ---
 
-## 2. Stack recommendation (optimised for AI-assisted building by a non-programmer)
+## 2. Stack options for a small team
 
 Rule of thumb: **pick the most popular, most documented option.** AI assistants write better code for libraries they've seen millions of examples of.
 

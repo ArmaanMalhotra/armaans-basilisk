@@ -1,21 +1,14 @@
-# 🛰️ Armaan's Basilisk
+# Armaan’s Basilisk
 
-**A free, open-source, browser-based mission simulator for CubeSat teams and small satellite companies**, built on
-[Basilisk](https://hanspeterschaub.info/basilisk/), the astrodynamics framework from CU Boulder's AVS Lab and LASP.
+What happens to a satellite when a solar panel fails and a ground station goes offline? This mission simulator uses [Basilisk](https://hanspeterschaub.info/basilisk/) to model power, pointing, storage and ground contact over time.
 
-Fill in a form to describe your spacecraft and mission, with no code. Basilisk then simulates it, and you get
-answers you would otherwise buy from commercial tools such as STK or Sedaro:
+**[Explore a 48-hour mission](https://armaanmalhotra.github.io/armaans-basilisk/#/run/06_eo_6u_imaging_downlink)** · [Compare 100 runs](https://armaanmalhotra.github.io/armaans-basilisk/#/mc/mc_06_eo_6u_imaging_downlink) · [Validation results](https://armaanmalhotra.github.io/armaans-basilisk/#/validation)
 
-* Will the battery survive eclipse season?
-* How much data gets down each day?
-* When are the passes?
-* What happens if a solar panel dies?
-* How likely is it all to go wrong?
+## Two faults to look for
 
-**Online demo (precomputed example results):** https://armaanmalhotra.github.io/armaans-basilisk/
-To run your own scenarios, install the engine locally (2 minutes, below). The same UI then runs live simulations.
+The [6U example](armaans_basilisk/examples/06_eo_6u_imaging_downlink.yaml) starts with Svalbard offline for six hours. At hour 12, one solar panel fails for twelve hours. Follow the battery and storage plots, then compare the same design across the Monte Carlo runs. The [parameter sweep](https://armaanmalhotra.github.io/armaans-basilisk/#/sweep/sweep_06_eo_6u_imaging_downlink) varies downlink rate and storage together.
 
----
+The browser demo uses precomputed simulations. Install the local engine below to run your own cases. This is an independent design study tool built on CU Boulder’s Basilisk framework. See the [model limits](#limitations) before interpreting results.
 
 ## What it does
 
@@ -88,7 +81,7 @@ The numbers are illustrative placeholders, not any team's real data.
 * **Operations:** data-budget conservation, downlink only in usable passes, failure injection, load shedding, load switching.
 * **Tooling:** Monte Carlo reproducibility and CCSDS OEM round trip.
 
-## Limitations (read these)
+## Limitations
 
 * Not flight software and not flight-qualified. Use it for design-phase estimates, with margin.
 * The power model is first order. It has no cell voltage, temperature, MPPT, self-shadowing or end-of-life degradation; use failure injection or dispersions to cover those.

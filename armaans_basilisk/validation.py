@@ -572,7 +572,11 @@ def run_all(quick=False, write=True) -> dict:
               f"**{rep['passed']} / {rep['total']} checks passed.**", "",
               "| Check | Result | Tolerance | Pass |", "|---|---|---|---|"]
         for c in checks:
-            md.append(f"| **{c['title']}**<br><sub>{c['method']}</sub> | {c['result']} | {c['tolerance']} | {'✅' if c['passed'] else '❌'} |")
+            # Absolute-value signs in a result would otherwise split the Markdown table.
+            title, method, result, tolerance = (
+                str(c[k]).replace("|", r"\|") for k in ("title", "method", "result", "tolerance")
+            )
+            md.append(f"| **{title}**<br><sub>{method}</sub> | {result} | {tolerance} | {'✅' if c['passed'] else '❌'} |")
         out = PKG.parent / "validation"
         out.mkdir(exist_ok=True)
         (out / "REPORT.md").write_text("\n".join(md) + "\n")

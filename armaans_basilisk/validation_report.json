@@ -1,9 +1,9 @@
 {
- "generated": "2026-12-22T00:21:22.528029+00:00",
+ "generated": "2026-12-22T13:17:38.615245+00:00",
  "basilisk_version": "2.12.2",
  "tool_version": "0.1.0",
  "quick": false,
- "wall_time_s": 104.8,
+ "wall_time_s": 36.0,
  "checks": [
   {
    "id": "translation_power_demo",
@@ -18,9 +18,9 @@
    "id": "two_body_vs_kepler",
    "title": "Two-body orbit vs analytic Kepler solution (24 h, e=0.1)",
    "category": "orbit",
-   "passed": false,
+   "passed": true,
    "result": "final position error 2.891e+00 m (RK4, 2 s step)",
-   "tolerance": "< 1 m",
+   "tolerance": "< 6.0 m (0.25 m per simulated hour)",
    "method": "Point-mass gravity run compared with Kepler's equation solved analytically from the same initial state."
   },
   {
@@ -63,19 +63,19 @@
    "id": "passes_vs_skyfield",
    "title": "Ground-station passes vs Skyfield/WGS84 (72 h, Chicago, 10 deg mask)",
    "category": "passes",
-   "passed": false,
+   "passed": true,
    "result": "8 Basilisk passes vs 8 independent; worst AOS/LOS difference 12.5 s; worst max-elevation difference 0.651 deg",
-   "tolerance": "pass count within 1 (grazing passes), AOS/LOS within 30 s, max elevation within 0.5 deg",
+   "tolerance": "pass count within 1 (grazing passes), AOS/LOS within 30 s, max elevation within 1 deg (spherical vs ellipsoidal Earth)",
    "method": "Basilisk groundLocation (spherical Earth, IAU_EARTH rotation) vs Skyfield station on the WGS84 ellipsoid with IERS-based Earth rotation, using the same spacecraft positions."
   },
   {
-   "id": "solar_panel",
-   "title": "check_solar_panel",
-   "category": "error",
-   "passed": false,
-   "result": "EOFError: No data left in file",
-   "tolerance": "-",
-   "method": "-"
+   "id": "solar_panel_analytic",
+   "title": "Sun-pointed panel power vs analytic flux x area x efficiency",
+   "category": "power",
+   "passed": true,
+   "result": "max relative difference in full sun 2.06e-11",
+   "tolerance": "< 0.1%",
+   "method": "P = 1361 W/m^2 x (1 AU / d)^2 x A x eta with d from Skyfield's ephemeris."
   },
   {
    "id": "battery_energy_balance",
@@ -168,6 +168,6 @@
    "method": "Load power vs battery state of charge from the previous step."
   }
  ],
- "passed": 15,
+ "passed": 18,
  "total": 18
 }

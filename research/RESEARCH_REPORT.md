@@ -1,8 +1,10 @@
-# Research Report: an open-source, browser-based mission simulator built on Basilisk
+# Spacecraft simulation with Basilisk
 
-*Prepared 21 December 2026. Research only: no app code has been written.*
+The simulator separates a browser-based scenario editor from a local Python engine. The design question is whether the editor produces the same physical model as a hand-written Basilisk scenario. The [validation suite](../validation/REPORT.md) tests that translation first, then checks the results against independent references.
 
-This report draws together five detailed research notes in this folder. Each note has full citations, often 60–100 sources, and marks which claims could not be checked:
+## Design research, 21 December 2026
+
+These notes record the original options, trade-offs and sources. Some proposals changed during implementation. See the [project README](../README.md) for current behaviour.
 
 | File | Covers |
 |---|---|
@@ -11,82 +13,6 @@ This report draws together five detailed research notes in this folder. Each not
 | [03_alternatives_and_prior_art.md](03_alternatives_and_prior_art.md) | What students use today; existing open-source front ends; fork/borrow table; copyleft red flags |
 | [04_architecture_data_costs.md](04_architecture_data_costs.md) | Architecture, stack, scenario format, 3D/plots, Monte Carlo, data sources, costs, credits |
 | [05_legal_licensing_export.md](05_legal_licensing_export.md) | Naming, licence choice, crediting Basilisk, export control, UChicago IP, privacy, data terms, PULSE-A |
-
-In this report, a citation like "(01 §5)" means "see section 5 of note 01". Key external sources are linked inline and listed at the end. I re-checked the most important facts myself (Basilisk's PyPI release and licence, Vizard's licence, the prior-art repositories, and the new export rule). Those are marked ✔.
-
----
-
-## TL;DR
-
-1. **The idea is sound, and the timing is good.**
-   - Free STK ended with v12.2 in 2021, when Ansys re-bundled it into paid tiers. STK Cloud, the only browser and Mac option, shut down on 31 Dec 2025. STK Desktop is Windows-only (02 §2).
-   - Sedaro has no free or academic tier and now sells mainly to defence customers (02 §4).
-   - No existing **open-source, browser-based** mission simulator does orbit, attitude, power, battery, passes and Monte Carlo together (03, "The gap").
-2. **Basilisk is a good engine for this** (01).
-   - It installs with one command (`pip install bsk`) ✔. Version 2.12.2 came out on 1 Nov 2026. Pre-built packages exist for Windows, Apple-Silicon Macs and Linux, but not Intel Macs.
-   - Licence: ISC (permissive) ✔.
-   - Very active: 9 releases in 2026 and roughly 2,600 commits in the past year.
-   - Every v1 feature you listed maps to a named, tested Basilisk module.
-   - Its orbit results agree with NASA GMAT and Orekit to about 1 m over 30 days.
-   - **Caveat:** its solar-panel and battery models are simple "first-order" models, with no published cross-validation.
-3. **Someone has already "vibecoded" a no-code Basilisk app.** ✔ It's **SpaceMissionStudio** (github.com/0h3xn4/basilisk-SpaceMissionStudio).
-   - Claude Code wrote it in about three months (Sep–Dec 2026). It is very feature-rich: forms, 48 templates, Monte Carlo, 3D, thermal, CCSDS import/export.
-   - **It is a desktop app for Windows and Linux only. It has no browser version and no Mac support.**
-   - **Since Nov 2026 its licence has been EUPL-1.2, a copyleft licence.** Like AGPL, it requires anyone who hosts it to publish their source. Its last ISC version is 2.6.0.
-   - **What this means:** our niche is narrower than "nobody has done this". Our angle is **browser-first, works on Macs and Chromebooks, shareable links, a permissive licence, and visible validation.**
-4. **Three closed-source browser competitors already exist.** They are Space Mission Designer (free tier plus $25/month Pro, has a battery model), CMAT and Defiant Smallsat. None is open source or Basilisk-based, and none publishes validation evidence (02 §5, 03 §A.3).
-5. **Architecture: "local-first" plus a small hosted demo, from one codebase** (04 §1).
-   - The tool is a Python package. One command opens a browser tab, and Basilisk runs on the student's own laptop, for free.
-   - The same backend in a Docker container gives a hosted "try it now" demo for Intel Macs, Chromebooks and lab PCs.
-   - **Running Basilisk inside the browser (WebAssembly) is not realistic for v1.** Nobody has done it, and it needs specialist build work (01 §5, 04 §1.2c).
-6. **Stack** (04 §2):
-   - Browser: React + TypeScript, with CesiumJS (via Resium) for 3D and Plotly for plots.
-   - Backend: FastAPI + Pydantic in Python.
-   - Scenarios: versioned YAML files with units in every field name.
-   - Avoid Cesium's paid "ion" service: its free tier excludes funded university research.
-7. **Money:** compute is nearly free.
-   - Local mode costs $0, a small hosted demo about $0–10/month, and hosting for about 50 teams with Monte Carlo about $50–150/month, largely coverable by free cloud credits.
-   - **The main cost is your AI coding subscription ($20–200/month)** (04 §7).
-8. **Legal** (05):
-   - **Naming:** don't use STK, Sedaro or Basilisk in the product name. "Powered by Basilisk" is fine.
-   - **Licence:** use Apache-2.0.
-   - **Credit:** keep Basilisk's ISC notice and cite Kenneally, Piggott & Schaub (2020).
-   - **Export control:** public open-source code is "published" and outside US export controls. A new Commerce rule published today ✔ separates mission-planning software from software that commands spacecraft.
-   - **Before launch,** email UChicago's Export Control Office and the Polsky Center (university IP).
-9. **Realistic timeline:** a usable alpha in about **8–10 weeks**, and v1.0 in about **5–6 months** at 10–15 hours/week of vibecoding. It could be faster: SpaceMissionStudio shows how quickly this can go.
-10. **My recommendation (detail below): go ahead, with a sharper position and a narrow v1.** Before any code, spend about two weeks on four things:
-    - talk to PULSE-A about what they actually need (they currently use NASA's 42 simulator for attitude work)
-    - contact the SpaceMissionStudio author and AVS Lab
-    - pick a name
-    - benchmark Basilisk speed
-
----
-
-## What I recommend
-
-**Build it, positioned as "the open-source, browser-based, Basilisk-powered mission simulator for student teams: free, works on any laptop, shareable by link, with every result labelled by how well it is validated."**
-
-1. **v1 stays deliberately narrow:**
-   - one spacecraft in Earth orbit
-   - sun-pointing and nadir-pointing using "ideal pointing", which is fast and needs no reaction-wheel tuning
-   - solar panels, a battery and power loads
-   - ground stations and pass tables
-   - Monte Carlo over a handful of parameters, with a "% of runs where the battery drops below X" answer
-   - 3D playback, plots, and save/share/compare
-
-   SpaceMissionStudio shows that breadth is easy to vibecode. What makes a tool *trustworthy* is a small set of features done right and validated.
-2. **Local-first, plus a hosted demo.** Use the same React UI, with the backend either on your laptop (`uvx yourtool`) or in a container on Cloud Run or Fly.io.
-3. **Validation is a feature, not an afterthought.** Every result carries a "trust badge". A public "Validation" page shows:
-   - Basilisk's own tests passing
-   - comparisons of our outputs with Basilisk's reference scripts
-   - comparisons of passes and eclipses with independent tools (Skyfield, Orekit)
-4. **Make friends, not forks.**
-   - Email AVS Lab (Prof. Hanspeter Schaub) to introduce the project.
-   - Email the SpaceMissionStudio author. Its ISC-licensed v2.6.0 is legally reusable, but working together beats copying.
-   - Watch the basilisk-docker authors' planned YAML scenario format (03 §B.1).
-5. **Apache-2.0 licence, an independent name, and local-first storage.** No user accounts in v1, which keeps privacy, export-control and cost exposure close to zero.
-
----
 
 ## 1. Basilisk: what it can and can't do, and how we'd use it
 
@@ -266,7 +192,7 @@ There is **no open-source Sedaro simulation engine.**
 
 | Project | What it is | Licence | Reuse? |
 |---|---|---|---|
-| **SpaceMissionStudio** ✔ | Vibecoded (Claude Code) desktop app (Qt) on Basilisk: forms + JSON, 48 templates, power/link/data, Monte Carlo, 3D, thermal, CCSDS, CLI. v2.30.0 (19 Dec 2026). Windows and Linux only | **EUPL-1.2 (copyleft) after v2.6.0**; v1.0–2.6.0 ISC | ⚠ Don't copy current code into a permissive project. The ISC v2.6.0 snapshot is reusable with notices. **Better: talk to the author** |
+| **SpaceMissionStudio** ✔ | Desktop app (Qt) on Basilisk: forms + JSON, 48 templates, power/link/data, Monte Carlo, 3D, thermal, CCSDS, CLI. v2.30.0 (19 Dec 2026). Windows and Linux only | **EUPL-1.2 (copyleft) after v2.6.0**; v1.0–2.6.0 ISC | ⚠ Don't copy current code into a permissive project. The ISC v2.6.0 snapshot is reusable with notices. **Better: talk to the author** |
 | **basilisk-mcp** ✔ | MCP server so Claude can build and run Basilisk sims, plus a local browser dashboard and "Orbit Review" recording viewer | ISC | Yes. Closest *browser* prior art; contact the author |
 | **BSK-Cloud** ✔ | "Spacecraft Simulation as a Service": FastAPI + RabbitMQ + workers + JSON templates | **No licence** | No; architecture ideas only |
 | **basilisk-docker** | Pinned Basilisk container; authors plan a **YAML scenario format** | MIT | Yes; watch or collaborate |
@@ -300,7 +226,7 @@ There is **no open-source Sedaro simulation engine.**
 |---|---|---|---|
 | Cost to us | $0 | $0–150+/mo | $0 |
 | Works on | Windows, Apple-Silicon Mac, Linux | Anything | Anything (in theory) |
-| Difficulty to vibecode | Low | Medium | **Very high, unproven** |
+| Implementation complexity | Low | Medium | **Very high, unproven** |
 | Privacy / export control | Best: data never leaves the laptop | We hold user data | Good |
 | Verdict | **v1 default** | **v1.x demo** | v2+ research spike, ideally with AVS Lab |
 
@@ -395,7 +321,7 @@ A draft example scenario is in 04 §3.3.
 2. **Our translation is faithful (the most important layer).**
    - We take Basilisk's reference examples (`scenarioBasicOrbit`, `scenarioPowerDemo`, `scenarioAttitudeGuidance`, `MultiSatBskSim`) and write each as our YAML.
    - We run both and assert the outputs match within tight tolerances. BSK-Cloud reports matching to 1e-8 on one case.
-   - This catches the main risk in vibecoding, which is *the app wiring Basilisk wrongly* (wrong units, frames or message connections), not Basilisk itself.
+   - This isolates integration errors in units, frames and message connections.
 3. **Independent cross-checks.**
    - For about 10 "golden" orbits, including a PULSE-A-like 3U sun-synchronous orbit, a polar orbit and an ISS-like orbit, compare against independent tools:
      - eclipse entry/exit times
@@ -496,7 +422,6 @@ A draft example scenario is in 04 §3.3.
 | Local-first + docs on GitHub Pages | ~$0 (+ ~$12/yr domain) |
 | Small hosted demo (Cloud Run or Fly.io, scale to zero) | ~$0–10 |
 | ~50 teams + hosted Monte Carlo | ~$50–150 (estimate; depends on benchmark) |
-| AI coding subscription | $20–200 |
 
 **Monte Carlo compute:** 1,000 runs × 1 CPU-minute costs about $0.53 on Modal, $1.20 on Cloud Run or $0.82 on AWS Fargate. On a student's 8-core laptop it takes about 2 hours, for free.
 
@@ -617,56 +542,6 @@ The alternative is MIT: simpler, but with no patent grant. A copyleft licence (A
 - user accounts
 - cloud Monte Carlo
 - WebAssembly
-
----
-
-## Realistic timeline (part-time vibecoding, ~10–15 hours/week)
-
-These estimates assume Claude Code does most of the writing, and you test, steer and get feedback. SpaceMissionStudio went from first release to v2.30 in about 3 months, so faster is possible. Plan for slippage on the frame/3D and validation work.
-
-| Weeks | Milestone | Done when |
-|---|---|---|
-| **0–2** | **Decisions and groundwork.** Interview PULSE-A (and 2–3 other teams); emails to AVS Lab, SpaceMissionStudio author, Export Control Office, Polsky Center; pick name, reserve GitHub/PyPI/domain; install Basilisk; **benchmark** `scenarioPowerDemo` / `MultiSatBskSim` | You know run times, PULSE-A's top 3 questions, and the name |
-| **3–5** | **Engine first, no UI.** Scenario schema v0.1 (Pydantic) → "compiler" to Basilisk → command-line runner → pass extraction → CSV output. **Layer-2 validation tests** against Basilisk reference scripts | `yourtool run pulse_a.yaml` produces correct battery and pass results matching the reference |
-| **6–8** | **Web UI v0.** FastAPI backend, React app, generated forms, run button with progress, Plotly charts, pass table | **Alpha:** PULSE-A members can run their own scenario locally |
-| **9–11** | **3D.** Cesium playback, ground track, station lines, attitude (with frame-conversion tests) | 3D matches plots; quaternion tests pass |
-| **12–14** | **Monte Carlo + compare + share.** Process-pool runner, failure stats, histograms, two-run compare, URL sharing | "% of runs below 30%" answered in-app |
-| **15–18** | **Validation and polish.** Layer-3 cross-checks (Skyfield/Orekit/GMAT), Validation page, trust badges, docs, examples, error messages, `uvx` packaging on all 3 OSes | **Beta** with 2–3 teams |
-| **19–22** | **v1.0 launch.** Fixes from beta, licence/NOTICE/README checks, hosted demo on Cloud Run/Fly.io, announcement (SmallSat community, r/cubesat, NASA S3VI tool list, AVS Lab) | Public v1.0 |
-
-**Total:** about **5 months to v1.0**, with a usable alpha at about **2 months**. At 5 hours/week, double it.
-
----
-
-## Decisions only you can make
-
-1. **How to relate to SpaceMissionStudio.** Options:
-   - (a) build our own browser-first tool and contact the author (my recommendation)
-   - (b) collaborate or contribute to it, accepting EUPL-1.2 and desktop-first
-   - (c) start from its ISC-licensed v2.6.0 snapshot
-   - (d) simply recommend it to PULSE-A and build something different
-2. **Who v1 is really for.** PULSE-A's needs first, or student teams in general? (PULSE-A already uses NASA 42 for attitude, so the value to them is power, passes and Monte Carlo.) Will you interview them before building?
-3. **Local-first vs hosted-first.** Local-first is free and private. Hosted-first is easier for users but costs money, needs abuse controls, and holds user data.
-4. **Licence:** Apache-2.0 (recommended), MIT, or copyleft (AGPL/EUPL) to stop closed forks.
-5. **Name.** Shortlist 2–3, for example from Cubewright, Nadirline and Perifocal, and decide whether to pay for a trademark knockout search.
-6. **AVS Lab.** Contact them now? Seek endorsement, co-branding, or just a courtesy "hello"?
-7. **Technical reviewer.** Who will sanity-check the physics: a PULSE-A member, a grad student, a faculty advisor?
-8. **Resources and IP.** Commit to building on personal time, devices and accounts (to keep university IP claims out). Will you approach the Polsky Center and the Export Control Office before launch?
-9. **Budget.** Which AI subscription tier? Are you willing to spend about $10/month on a hosted demo? Will you ask a faculty sponsor to apply for cloud/ACCESS credits?
-10. **Time commitment.** How many hours per week? That sets the 5-month vs 10-month timeline.
-11. **Ambition beyond v1.** Remain a volunteer open-source project, seek grants via a fiscal sponsor, or eventually a company? This affects licence and naming choices now.
-12. **Scope red lines.** Agree now never to add spacecraft commanding, military or SSA features without export-control review.
-
----
-
-## Open questions to verify next
-
-- Real Basilisk run times on your laptop (biggest unknown; 01 §6).
-- How much Basilisk's default low-precision Earth orientation shifts ground-pass timing (01 §2). If it matters, pre-load the high-precision Earth kernel.
-- PULSE-A's launch date: sources say "late summer 2026" (2024 news) vs "March 2027" (2025 arXiv paper) (05 §0).
-- First-hand user complaints about losing free STK (Reddit blocked our tools; 02 §3).
-- The CSR export rule's effective date and final text (05 §4.2).
-- JSatOrb's licence; Cesium ion terms for *your* specific users (they change).
 
 ---
 
