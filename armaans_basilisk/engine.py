@@ -75,13 +75,13 @@ def ecef_to_geodetic(r: np.ndarray):
     e2 = WGS84_F * (2 - WGS84_F)
     lon = np.arctan2(y, x)
     p = np.hypot(x, y)
+    # pole-safe fixed-point iteration: tan(lat) = (z + e2 N sin(lat)) / p
     lat = np.arctan2(z, p * (1 - e2))
-    for _ in range(5):
+    for _ in range(6):
         N = WGS84_A / np.sqrt(1 - e2 * np.sin(lat) ** 2)
-        alt = p / np.cos(lat) - N
-        lat = np.arctan2(z, p * (1 - e2 * N / (N + alt)))
+        lat = np.arctan2(z + e2 * N * np.sin(lat), p)
     N = WGS84_A / np.sqrt(1 - e2 * np.sin(lat) ** 2)
-    alt = p / np.cos(lat) - N
+    alt = p * np.cos(lat) + (z + e2 * N * np.sin(lat)) * np.sin(lat) - N
     return np.degrees(lat), np.degrees(lon), alt
 
 
