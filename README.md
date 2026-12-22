@@ -40,11 +40,15 @@ git clone https://github.com/ArmaanMalhotra/armaans-basilisk.git
 cd armaans-basilisk
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"                                # installs Basilisk (bsk) from PyPI
-cd frontend && npm ci && npm run build && cd ..        # builds the UI into armaans_basilisk/static
-armaans-basilisk serve                                 # opens http://127.0.0.1:8765
+armaans-basilisk serve                                 # engine on http://127.0.0.1:8765
 ```
 
-The hosted demo page can also drive your local engine. Start `armaans-basilisk serve`, then click **Connect engine**.
+`serve` opens the hosted UI, which detects the engine on your machine and switches from demo to live mode.
+If it doesn't, click **Connect engine**. Your data stays local: the page talks only to `127.0.0.1`.
+Chrome, Edge and Firefox allow this; Safari blocks it, so build the UI locally to use Safari.
+
+To serve the UI from the engine itself (offline use, or after changing the UI), build it once with Node 20+:
+`cd frontend && npm ci && npm run build`. Then `armaans-basilisk serve` serves everything at http://127.0.0.1:8765.
 
 Command line:
 

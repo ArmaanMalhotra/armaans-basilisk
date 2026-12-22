@@ -40,8 +40,13 @@ def main(argv=None):
     if a.cmd == "serve":
         import uvicorn
 
+        from pathlib import Path
+
         url = f"http://{a.host}:{a.port}"
         print(f"Armaan's Basilisk running at {url}  (Ctrl+C to stop)")
+        if not (Path(__file__).parent / "static" / "index.html").exists():
+            url = "https://armaanmalhotra.github.io/armaans-basilisk/"
+            print(f"No local web UI built - opening the hosted UI, which connects to this engine: {url}")
         if not a.no_browser:
             import threading
 

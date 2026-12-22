@@ -28,6 +28,7 @@ PKG = Path(__file__).parent
 STATIC = PKG / "static"
 EXAMPLES = PKG / "examples"
 VALIDATION_REPORT = PKG / "validation_report.json"
+HOSTED_UI = "https://armaanmalhotra.github.io/armaans-basilisk/"
 
 app = FastAPI(title=APP_NAME, version=__version__)
 
@@ -471,4 +472,11 @@ if (STATIC / "index.html").exists():
 else:
     @app.get("/")
     def no_ui():
-        return JSONResponse({"message": "API is running. The browser UI has not been built (see README)."})
+        from fastapi.responses import HTMLResponse
+
+        return HTMLResponse(
+            "<html><body style='font-family:system-ui;background:#0b1018;color:#dbe6f3;padding:40px'>"
+            "<h2>Armaan's Basilisk engine is running</h2>"
+            "<p>This install has no built web UI. Use the hosted UI, which connects to this engine automatically:</p>"
+            f"<p><a style='color:#4cc9f0;font-size:18px' href='{HOSTED_UI}'>{HOSTED_UI}</a></p>"
+            "<p>(or build it locally: <code>cd frontend &amp;&amp; npm ci &amp;&amp; npm run build</code>)</p></body></html>")

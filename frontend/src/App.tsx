@@ -148,13 +148,13 @@ export default function App() {
             This page is the online demo. To simulate your own spacecraft, run the open-source engine on your computer
             (Python 3.10+; it installs NASA/CU Boulder's Basilisk):
           </p>
-          <pre className="code">{`git clone https://github.com/<you>/armaans-basilisk && cd armaans-basilisk
-python -m venv .venv && source .venv/bin/activate
+          <pre className="code">{`git clone https://github.com/ArmaanMalhotra/armaans-basilisk && cd armaans-basilisk
+python -m venv .venv && source .venv/bin/activate     # Windows: .venv\\Scripts\\activate
 pip install -e .
-armaans-basilisk serve          # opens http://127.0.0.1:8765`}</pre>
+armaans-basilisk serve --no-browser                    # engine on http://127.0.0.1:8765`}</pre>
           <p className="muted small">
-            The engine serves this same interface locally. You can also keep using this page: enter the engine address and connect
-            (Chrome/Edge/Firefox allow a public page to call 127.0.0.1).
+            Then click Connect below (no Node.js needed). This page reconnects automatically next time the engine is running.
+            Your scenarios and results stay on your computer, under ~/ArmaansBasilisk.
           </p>
           <div className="row">
             <input type="text" value={engineUrl} onChange={(e) => setEngineUrl(e.target.value)} style={{ width: 260 }} />
