@@ -205,7 +205,7 @@ def run_case(scenario_json: dict, case: dict, curve_points: int = 200) -> dict:
         **case,
         "metrics": {k: r.summary[k] for k in keys if r.summary.get(k) is not None},
         "failed": bool(r.summary["battery_alarm"]),
-        "worked": worked(r.summary),
+        "worked": worked(r.summary) and not any(ld.payload_type and ld.when != "never" and r.summary["per_load"].get(ld.name, {}).get("on_fraction") == 0 for ld in sc.spacecraft.loads),
         "curve_t_h": (r.t[idx] / 3600).round(4).tolist(),
         "curve_soc": r.series["soc"][idx].round(5).tolist(),
     }

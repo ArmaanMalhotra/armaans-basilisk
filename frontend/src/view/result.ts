@@ -3,10 +3,10 @@ import type { RunMeta, Scenario } from '../types'
 import type { Viz } from '../model/flight'
 import { engineUrl, get, post } from '../api'
 
-export type ProblemId = 'flat' | 'low' | 'draining' | 'loses_data' | 'backlog' | 'idle' | 'no_contact' | 'long_gap' | 'falls_early' | 'stays_long' | 'ok'
+export type ProblemId = 'flat' | 'low' | 'draining' | 'loses_data' | 'backlog' | 'idle' | 'no_contact' | 'cannot_aim' | 'long_gap' | 'falls_early' | 'stays_long' | 'ok'
 export interface Problem { id: ProblemId; [k: string]: any }
-export interface Fix { none?: boolean; lever: 'area' | 'wings' | 'load' | 'battery' | 'speed' | 'station' | 'payload_rate' | 'storage' | 'altitude'; from: number | null; to: number | string; name: string | null; tried: number; summary: Record<string, any>; scenario: Scenario }
-export interface Chance { runs: number; worked: number; errors: number; range95: [number, number]; about: 'data' | 'power' | 'battery'; drivers: { parameter: string; rho: number }[]; dispersions: { parameter: string; distribution?: string; sigma?: number; low?: number; high?: number }[]; lowest: number[]; spare: number[] }
+export interface Fix { none?: boolean; lever: 'area' | 'wings' | 'load' | 'battery' | 'speed' | 'station' | 'payload_rate' | 'storage' | 'altitude' | 'aim'; from: number | null; to: number | string; name: string | null; tried: number; summary: Record<string, any>; scenario: Scenario }
+export interface Chance { runs: number; worked: number; errors: number; range95: [number, number]; about: 'data' | 'power' | 'battery' | 'other'; drivers: { parameter: string; rho: number }[]; dispersions: { parameter: string; distribution?: string; sigma?: number; low?: number; high?: number }[]; lowest: number[]; spare: number[] }
 export interface Case { id: 'fix' | 'panel' | 'station'; what: string | null; start_h?: number; only?: boolean; run_id: string; problem: Problem; lifetime?: Life | null }
 export interface Row { name: string; group: string; why: string; ok: boolean; lowest: number | null; margin_W: number | null; made: number | null; room: number | null; failed: string[] }
 export interface Life { years: Record<'weak' | 'average' | 'strong', number>; capped: Record<'weak' | 'average' | 'strong', boolean>; mission_years: number; history: any; max_altitude_km: number | null; start_year: number }
@@ -56,7 +56,7 @@ export const flown = (rid: string): Source => ({
     }
   },
   other: async (c) => { const [run, viz] = await Promise.all([get<RunMeta>(`/api/runs/${c.run_id}`), get<Viz>(`/api/runs/${c.run_id}/viz`)]); return { run, viz } },
-  series: () => get(`/api/runs/${rid}/series?max_points=600`),
+  series: () => get(`/api/runs/${rid}/series?max_points=3000`),
   export: (f) => engineUrl(`/api/runs/${rid}/export/${f === 'e' ? 'stk' : f}`),
   thin: false,
 })

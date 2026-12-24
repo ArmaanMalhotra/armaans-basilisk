@@ -27,7 +27,7 @@ export function TimeBar({ run, flight, clock }: { run: RunMeta; flight: Flight; 
     return () => o.disconnect()
   }, [flight, passes, fails])
   const go = (e: React.PointerEvent) => { const b = line.current!.getBoundingClientRect(); clock.set((e.clientX - b.left) / b.width * clock.end) }
-  const key = (e: React.KeyboardEvent) => { const by = { ArrowRight: 60, ArrowLeft: -60, PageUp: 3600, PageDown: -3600 }[e.key]; if (by) { e.preventDefault(); clock.set(clock.t + by) } }
+  const key = (e: React.KeyboardEvent) => { const by = { ArrowRight: 60, ArrowLeft: -60, PageUp: 3600, PageDown: -3600, Home: -clock.t, End: clock.end - clock.t }[e.key]; if (by !== undefined) { e.preventDefault(); clock.set(clock.t + by) } }
   return (
     <div className="timebar">
       <button type="button" className="play" aria-label={clock.playing ? 'Pause' : 'Play'} onClick={() => clock.play(!clock.playing)}>

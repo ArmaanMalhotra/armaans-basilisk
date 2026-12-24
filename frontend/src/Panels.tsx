@@ -7,6 +7,13 @@ const steps = (win: boolean) => [`${win ? 'py' : 'python3'} -m venv basilisk`, w
 
 export function Install({ changed, original, onFile, onDemo, onClose }: { changed: boolean; original: string | null; onFile: () => void; onDemo: () => void; onClose: () => void }) {
   const [win, setWin] = useState(/win/i.test(navigator.platform)), [copied, setCopied] = useState(false), text = steps(win)
+  if (matchMedia('(pointer: coarse) and (max-width: 860px)').matches) return (
+    <Dialog title={changed ? 'Fly your own design' : 'Install the engine'} onClose={onClose}>
+      <p>This needs a computer, because the engine does not run on a phone. {changed && 'Your design is kept here.'}</p>
+      <div className="row">{changed && original && <button type="button" className="main" onClick={onDemo}>Watch the original {original} fly</button>}
+        <button type="button" className="second" onClick={onFile}>Download the design file</button></div>
+    </Dialog>
+  )
   return (
     <Dialog title={changed ? 'Fly your own design' : 'Install the engine'} onClose={onClose}>
       <p>Your own designs need the free engine on your computer. {changed && 'Your design is kept here.'}</p>

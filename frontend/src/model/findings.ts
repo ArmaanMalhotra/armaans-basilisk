@@ -11,12 +11,13 @@ export function batteryFinding(r: RunMeta, v: Viz): string {
   if (off !== null) return `No. It is empty after ${fmtTime(Math.max(off, 1 / 60))} and off for ${fmtPct(x.hours_without_power / x.duration_hours)} of the flight.`
   if (x.battery_alarm) return `Not safely. It falls to ${fmtPct(x.min_soc)}, below the ${fmtPct(alarm)} limit.`
   if (x.orbit_avg_margin_W < 0) return `Not for long. It uses more than it gets back.`
-  return `Yes. Once settled it stays above ${fmtPct(x.settled_min_soc)}. The deepest dip (depth of discharge) is ${fmtPct(x.deepest_dip)}.`
+  return `Yes. After the first orbits it stays above ${fmtPct(x.settled_min_soc)}. The deepest dip (depth of discharge) is ${fmtPct(x.deepest_dip)}.`
 }
 /** Average power by user, losses last. */
 export function powerParts(r: RunMeta): { name: string; v: number; kind: 'use' | 'lost' }[] {
   const x = s(r), rows = Object.entries(x.per_load as Record<string, { energy_Wh: number }>).map(([name, l]) => ({ name: name === 'transmitter' ? 'radio transmitter' : name, v: l.energy_Wh / x.duration_hours, kind: 'use' as const })).filter((l) => l.v > 0)
-  const rest = [{ name: 'not used, battery full', v: x.orbit_avg_unused_W as number }, { name: 'lost in wiring and charging', v: (x.orbit_avg_losses_taken_W ?? x.orbit_avg_losses_W) as number }]
+  // the same losses everywhere: what wiring and charging would take if every watt were used. The rest of what a full battery turns away is spare
+  const lost = x.orbit_avg_losses_W as number, rest = [{ name: 'spare, battery full', v: Math.max(0, (x.orbit_avg_unused_W ?? 0) - (lost - (x.orbit_avg_losses_taken_W ?? lost))) }, { name: 'lost in wiring and charging', v: lost }]
   return [...rows.sort((a, b) => b.v - a.v), ...rest.filter((l) => l.v > 0.0005).map((l) => ({ ...l, kind: 'lost' as const }))]
 }
 export function powerFinding(r: RunMeta): string {
@@ -44,18 +45,20 @@ export const INPUT: Record<string, string> = {
   'battery.initial_soc': 'the charge it starts with', 'battery.capacity_Wh': 'battery size', 'panels.efficiency_scale': 'cell quality', 'panels.area_scale': 'panel area',
   'loads.power_scale': 'power use', 'spacecraft.mass_kg': 'mass', 'orbit.raan_deg': 'the orbit’s direction', 'orbit.altitude_km': 'altitude', 'orbit.inclination_deg': 'the orbit’s tilt',
   'orbit.true_anomaly_deg': 'where in the orbit it starts', 'orbit.ltan_hours': 'the local time it passes over', 'simulation.start_offset_days': 'the start date', 'attitude.pointing_error_deg': 'pointing accuracy',
-  'payloads.data_rate_scale': 'the data it makes', 'comms.downlink_rate_kbps': 'download speed', 'comms.storage_capacity_MB': 'storage',
+  'payloads.data_rate_scale': 'how much data it makes', 'comms.downlink_rate_kbps': 'download speed', 'comms.storage_capacity_MB': 'storage',
 }
 export function chanceFinding(c: Chance): string {
-  if (c.worked === c.runs || c.worked === 0) return `It ${c.worked ? 'worked' : 'failed'} in all ${c.runs} test runs.`
+  const mid = c.spare[c.spare.length >> 1], short = mid < 0 && c.about !== 'other' ? ` A typical run was ${c.about === 'data' ? `${fmtData(-mid)} a day` : c.about === 'power' ? fmtPower(-mid) : `${fmtPct(-mid)} of charge`} short.` : ''
+  if (c.worked === c.runs || c.worked === 0) return `It ${c.worked ? 'worked' : 'failed'} in all ${c.runs} test runs.${short}`
   const d = c.drivers[0], [lo, hi] = c.range95
   const sure = `It worked in ${c.worked} of ${c.runs} test runs, so the true rate is likely ${fmtPct(lo)} to ${fmtPct(hi)}.`
-  return d && Math.abs(d.rho) > 0.3 ? `${sure} What matters most is ${INPUT[d.parameter] ?? d.parameter}.` : sure
+  if (short) return sure.replace(/, so.*/, '.') + short
+  return d && c.about !== 'other' && Math.abs(d.rho) > 0.3 ? `${sure} The result depends most on ${INPUT[d.parameter] ?? d.parameter}.` : sure
 }
 /** A design review case in plain words. */
 export function plainCase(r: Row, alarm: number): { name: string; what: string } {
   const t = r.name.match(/^LTAN (.+)/), a = r.name.match(/^Altitude ([+-])(\d+) km/), d = r.name.match(/^Start 0?(.+)/), lost = r.name.match(/^(Panel|Station) '(.+)' lost/)
-  const name = t ? `Passes over at ${t[1]} instead` : a ? `Orbit ${a[2]} km too ${a[1] === '+' ? 'high' : 'low'}` : d ? `Starts ${d[1]}` : lost ? (lost[1] === 'Panel' ? `Loses ${lost[2]}` : `Loses the ${lost[2]} station`) : r.name === 'Nominal' ? 'As designed' : r.name === 'Safe mode, tumbling' ? 'Tumbling badly, basics only' : r.name.startsWith('End of life') ? `Worn panels and battery${r.name.includes('least power') ? ', worst season for power' : ''}` : r.name
+  const name = t ? `Passes over at ${t[1]} instead` : a ? `Orbit ${a[2]} km too ${a[1] === '+' ? 'high' : 'low'}` : d ? `Starts ${d[1]}` : lost ? (lost[1] === 'Panel' ? `Loses ${lost[2]}` : `Loses the ${lost[2]} station`) : r.name === 'Nominal' ? 'As designed' : r.name === 'Safe mode, tumbling' ? 'Tumbles out of control, only the basics on' : r.name.startsWith('End of life') ? `Worn panels and battery${r.name.includes('least power') ? ', worst season for power' : ''}` : r.name
   const WHAT: Record<string, string> = { 'Battery recovers': 'the battery does not recover', 'Battery stays above the alarm': 'the battery falls below its limit', 'Power margin': 'it uses more power than it makes', 'Data gets down': 'data is left behind' }
   const w = r.failed.map((f) => WHAT[f] ?? f), text = w.join(', and ')
   return { name, what: w.length ? text[0].toUpperCase() + text.slice(1) : r.lowest !== null && r.lowest < alarm ? 'Dips low, then recovers' : 'Fine' }
@@ -65,6 +68,7 @@ export function lifeFinding(l: Life, dispose: boolean): string {
   const first = `About ${y('average')}, without an engine.`
   if (l.years.average < l.mission_years) return `${first} That is shorter than the planned ${fmtTime(l.mission_years * 8766)}.`
   if (dispose) return `${first} Its engine will bring it down in time for the US rule.`
-  if (l.years.average <= limit && (l.years.weak > limit || l.capped.weak)) return `${first} That meets the US five-year rule, but not if the Sun stays quiet.`
-  return l.years.average > limit ? `${first} That is too long: US rules want it down within five years of its last day.` : `${first} US rules want it down within five years of its last day, and it is.`
+  const rule = `US rules allow ${sig(limit)} years: ${sig(l.mission_years)} at work and 5 to come down.`
+  if (l.years.average > limit) return `${first} That is too long. ${rule}`
+  return `${first} ${rule}${l.years.weak > limit || l.capped.weak ? ' If the Sun stays quiet, it stays up too long.' : ''}`
 }

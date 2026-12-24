@@ -9,13 +9,12 @@ Read `SPEC.md` first, then this file.
 
 ## In progress
 
-- Milestone 9: second review of the running site, then milestone 10.
+- Milestone 10: README pictures, milestone screenshots, the built site in `site/`, last full check.
 
 ## Backlog (ranked)
 
-1. Second reviewer agent on a frozen copy of the site, two roles; fix what it finds
-2. Milestone 10: README with new screenshots, REPORT.md, milestone screenshots at three sizes
-3. Another round of the ten weakest things
+1. Milestone 10: README with new screenshots, REPORT.md, milestone screenshots at three sizes
+2. Another round of the ten weakest things
 
 ## Done
 
@@ -125,3 +124,27 @@ How: everything is placed relative to the camera in double precision, and Earth 
 - **Failures in What if last the whole flight**, so their averages are not flattered by healthy hours.
 - **Wheel designs still start with a turn** from an arbitrary direction. That is real motion, simulated with real wheels.
 - **The text went from 5160 to about 4120 words.** `scripts/interface_text.py` counts them the same way before and after.
+
+### Second review of the finished site (milestone 9), and what changed
+
+| Found | Changed |
+|---|---|
+| Reloading your own flight gave a blank page | The page waits for the engine, says what to do without one, and can no longer go blank |
+| A tumbling camera satellite was told it works | "The camera cannot be aimed" now comes first, with controlled turning as the tested fix. The same for a narrow radio beam |
+| Out of reach of its only station: wrong reason, no fix | It says it can never talk to the ground, and tests another station |
+| The test-run graph could show the wrong quantity | No graph when the problem is not a number |
+| Changes made during a flight were lost | The settings are locked until it has flown |
+| A slow engine was taken for no engine | It answers in milliseconds, and the page keeps asking for up to 28 s |
+| Radio calculation started with the antenna on the wrong side | It starts on the side aimed at stations |
+| "8.25 hours. In shadow" could be read two ways | "Lasts 8.25 hours", and "the longest all year" |
+| Losses had two definitions | One, on Build and View. The bars add up to what the panels make |
+| The CSV mixed two frames | Position and attitude share one, and a test turns one into the other |
+| The US rule was unclear | "US rules allow 7 years: 2 at work and 5 to come down" |
+| The headline looked milder than most test runs | It says how short a typical run was |
+| The laser demo did not mention the laser | Time on per day, and what is not simulated |
+| Phone: hidden switches, commands nobody can run there | Two columns. The install panel says it needs a computer |
+| Engineering graphs were solid blocks or too coarse | They open on three orbits, with five times the points |
+| Smaller wording, label, keyboard and graph faults | Fixed |
+
+- Ctrl+C now stops the engine at once. Before, it could print a page of errors.
+- Background flights run at lower priority, so the page stays quick.

@@ -55,7 +55,9 @@ export default function App() {
   const view = async (design = now.current.design) => {
     if (busy !== null) return
     const d = clone(design)
-    if (!(engine ?? await looking.current)) { const m = matchingDemo(d); if (m) { setPanel(null); location.hash = `#/view/demo/${m.id}` } else setPanel('install'); return }
+    let ready = engine ?? await looking.current
+    if (!ready && (ready = await findEngine())) setEngine(true)  // it may have been started since the page opened
+    if (!ready) { const m = matchingDemo(d); if (m) { setPanel(null); location.hash = `#/view/demo/${m.id}` } else setPanel('install'); return }
     const was = lastRun()
     if (was && sameDesign(was.design, d) && was.design.name === d.name) { location.hash = `#/view/run/${was.id}`; return }
     if (problems(d).length) { location.hash = '#/build'; return }
@@ -87,8 +89,9 @@ export default function App() {
       {note && <div className="notice" role="status"><span>{note.text}</span>{!!note.more?.length && <details><summary>{note.more.length === 1 ? '1 thing changed' : `${note.more.length} things changed`}</summary><ul>{note.more.map((x) => <li key={x}>{x}</li>)}</ul></details>}
         {note.undo && <button type="button" className="link" onClick={() => { setCur(note.undo!); setNote(null); location.hash = '#/build' }}>Go back to {note.undo.design.name}</button>}
         <button type="button" className="close" aria-label="Dismiss" onClick={() => setNote(null)}>×</button></div>}
-      {showing ? <ViewPage source={showing} onBack={() => { location.hash = '#/build' }} onDesign={(d) => { if (!sameDesign(d, now.current.design)) load(d, matchingDemo(d)?.id ?? null) }} />
-        : <BuildPage design={cur.design} onChange={change} onView={() => view()} busy={busy} changed={!!cur.from && !matchingDemo(cur.design)} demo={!!matchingDemo(cur.design)} onReset={() => setCur({ design: demoDesign(cur.from!)!, from: cur.from })} />}
+      {showing && engine !== true && route.startsWith('#/view/run') ? <main className="blank" aria-busy={engine === null}><p>{engine === null ? 'Opening the flight…' : 'This flight is saved with the engine on your computer. Start the engine, then reload this page.'}</p>{engine === false && <a className="second" href="#/build">Back to Build</a>}</main>
+        : showing ? <ViewPage source={showing} onBack={() => { location.hash = '#/build' }} onDesign={(d) => { if (!sameDesign(d, now.current.design)) load(d, matchingDemo(d)?.id ?? null) }} />
+        : <BuildPage design={cur.design} onChange={change} onView={() => view()} busy={busy} changed={!!cur.from && !matchingDemo(cur.design)} original={cur.from ? demoDesign(cur.from)?.name ?? null : null} demo={!!matchingDemo(cur.design)} onReset={() => setCur({ design: demoDesign(cur.from!)!, from: cur.from })} />}
       {panel === 'install' && <Install changed={!matchingDemo(cur.design)} original={cur.from ? demoDesign(cur.from)?.name ?? null : null} onFile={getFile} onDemo={() => flyDemo(cur.from!)} onClose={() => setPanel(null)} />}
       {panel === 'accuracy' && <Accuracy onClose={() => setPanel(null)} />}
       {panel === 'about' && <About onClose={() => setPanel(null)} />}

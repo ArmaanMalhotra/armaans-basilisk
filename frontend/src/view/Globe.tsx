@@ -68,9 +68,12 @@ export function Globe({ run, flight, clock, layers, inset, onView, view, fresh }
       const e = el.children[i] as HTMLElement | undefined
       if (!e) return
       e.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`
-      const w = p.name.length * 7 + 22, clash = taken.some(([x, y, v]) => p.x < x + v && p.x + w > x && Math.abs(p.y - y) < 15), on = p.seen && (p.kind === 'station' ? now.current.layers.data : true)
-      if (on && !clash) taken.push([p.x, p.y, w])
-      e.className = `pin ${p.kind}${on ? '' : ' gone'}${p.live ? ' live' : ''}${clash && !p.live ? ' bare' : ''}`
+      const w = p.name.length * 7 + 22, on = p.seen && (p.kind === 'station' ? now.current.layers.data : true), r = f.sat.size
+      // a label the satellite or the switches would cover goes to the other side of its dot
+      const under = (x: number) => (x < f.sat.x + r && x + w > f.sat.x - r && Math.abs(p.y - f.sat.y) < r) || (now.current.inset > 0 && x + w > el.clientWidth - 250 && p.y < 330)
+      const left = under(p.x) && !under(p.x - w), x0 = left ? p.x - w : p.x, clash = taken.some(([x, y, v]) => x0 < x + v && x0 + w > x && Math.abs(p.y - y) < 15)
+      if (on && !clash) taken.push([x0, p.y, w])
+      e.className = `pin ${p.kind}${on ? '' : ' gone'}${p.live ? ' live' : ''}${left ? ' left' : ''}${clash && !p.live ? ' bare' : ''}`
     })
     if (size.current) size.current.textContent = f.grown > 1.5 ? `Satellite drawn ${times(f.grown)} times larger than life` : 'Satellite at its true size'
     if (face.current) face.current.textContent = f.facing === null ? '' : f.aimed ? 'Its antenna faces the station' : `Its antenna points ${Math.round(f.facing)}° away from the station`

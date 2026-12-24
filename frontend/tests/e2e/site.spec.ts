@@ -9,7 +9,7 @@ for (const [id] of DEMOS) test(`${id} goes from Build to View at once, with a ve
   await page.getByRole('button', { name: 'View this satellite' }).click()
   await expect(page).toHaveURL(new RegExp(`#/view/demo/${id}`))
   await expect(page.locator('.say h2')).toHaveText(/\.$/)
-  await expect(page.locator('.chance')).toContainText(/Worked in \d+ of 100 test runs/)
+  await expect(page.locator('.chance')).toContainText(/Worked in \d+ of 100 runs/)
   await expect(page.locator('.say dl > div').nth(2)).toBeVisible()
   if (!(await page.locator('.say h2').getAttribute('class'))?.includes('good')) await expect(page.locator('.fix')).toContainText(/\d/)
   await page.waitForFunction(() => (window as any).__globe?.flight)
@@ -70,4 +70,34 @@ test('links from the earlier site still lead somewhere', async ({ page }) => {
   await expect(page).toHaveURL(/#\/view\/demo\/2_laser_link/)
   await page.goto('about:blank'); await page.goto('?demo#/library')
   await expect(page).toHaveURL(/#\/build$/)
+})
+
+/** An engine that answers from the saved results, after a delay, so that the page's side of the conversation can be tested. */
+async function standIn(page: Page, slow = 0) {
+  const at = 'demo/5_flat_battery/', from = (f: string) => async (r: Route) => r.fulfill({ response: await page.request.get(new URL(at + f, page.url() === 'about:blank' ? base : page.url()).href) })
+  const base = test.info().project.use.baseURL!
+  await page.route('**/api/health', async (r) => { await new Promise((d) => setTimeout(d, slow)); await r.fulfill({ json: { status: 'ok' } }) })
+  await page.route('**/api/runs/mine', from('run.json')); await page.route('**/api/runs/mine/viz', from('viz.json')); await page.route('**/api/runs/mine/study', (r) => (r.request().method() === 'POST' ? r.fulfill({ json: { ok: true } }) : from('study.json')(r)))
+}
+test('a flight of your own opens from its link, even when the engine is slow to answer', async ({ page }) => {
+  await standIn(page, 5000)
+  await page.goto('./?test#/view/run/mine')
+  await expect(page.getByText('Opening the flight…')).toBeVisible()
+  await expect(page.getByRole('heading', { level: 2, name: /battery runs flat/ })).toBeVisible({ timeout: 20000 })
+  await expect(page.getByText('Engine ready')).toBeVisible()
+})
+test('a flight of your own without the engine says what to do', async ({ page }) => {
+  await page.goto('./?test&demo#/view/run/mine')
+  await expect(page.getByText('Start the engine, then reload this page.')).toBeVisible()
+  await page.getByRole('link', { name: 'Back to Build' }).click()
+  await expect(page.getByRole('button', { name: 'View this satellite' })).toBeVisible()
+})
+test('Home and End go to the two ends of the flight', async ({ page }) => {
+  await page.goto('./?test&demo#/view/demo/5_flat_battery')
+  const line = page.getByRole('slider', { name: 'Time in the mission' })
+  await page.getByRole('button', { name: 'Pause' }).click()
+  await line.focus(); await line.press('End')
+  await expect(line).toHaveAttribute('aria-valuenow', (await line.getAttribute('aria-valuemax'))!)
+  await line.press('Home')
+  await expect(line).toHaveAttribute('aria-valuenow', '0')
 })

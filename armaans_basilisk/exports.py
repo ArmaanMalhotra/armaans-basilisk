@@ -8,7 +8,7 @@ from datetime import timedelta
 
 import numpy as np
 
-from .engine import RunResult
+from .engine import RunResult, dcm_to_quat_xyzw, mrp_to_dcm
 from .geodesy import OMEGA_EARTH, eme2000_to_ecef_matrix
 
 SCALAR_ORDER = ["soc", "battery_Wh", "generated_W", "consumed_W", "losses_W", "net_power_W", "wheels_W", "illumination",
@@ -29,15 +29,18 @@ def _iso(r: RunResult, s: float) -> str:
 def to_csv(r: RunResult) -> str:
     keys = scalar_keys(r)
     vec = [("r_eci_km", "x_km,y_km,z_km"), ("v_eci_km_s", "vx_km_s,vy_km_s,vz_km_s"),
-           ("q_body_to_ecef_xyzw", "qx,qy,qz,qw")]
-    vec = [(k, h) for k, h in vec if k in r.series]
+           ("q_body_to_eci_xyzw", "q_body_to_eci_x,q_body_to_eci_y,q_body_to_eci_z,q_body_to_eci_w")]  # the same frame as the position
+    data = dict(r.series)
+    if "sigma_BN" in data:
+        data["q_body_to_eci_xyzw"] = dcm_to_quat_xyzw(np.swapaxes(mrp_to_dcm(np.asarray(data["sigma_BN"])), 1, 2))
+    vec = [(k, h) for k, h in vec if k in data]
     buf = io.StringIO()
     heads = ['"' + k.replace('"', '""') + '"' if any(c in k for c in ',"\n\r') else k for k in keys]
     buf.write("utc,t_s," + ",".join(heads) + "".join("," + h for _, h in vec) + "\n")
     for i, t in enumerate(r.t):
         row = [_iso(r, t) + "Z", f"{t:.3f}"] + [f"{r.series[k][i]:.9g}" for k in keys]
         for k, _ in vec:
-            row += [f"{x:.9g}" for x in r.series[k][i]]
+            row += [f"{x:.9g}" for x in data[k][i]]
         buf.write(",".join(row) + "\n")
     return buf.getvalue()
 

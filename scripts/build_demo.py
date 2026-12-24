@@ -63,7 +63,7 @@ def main_run(path: str, out: str) -> dict:
     d = Path(out) / f.stem
     dump(d / "run.json", {**_run_view(r, validation_report()), "id": f.stem})
     dump(d / "viz.json", exports.viz_payload(r))
-    dump(d / "series.json", exports.plot_payload(r, 600))
+    dump(d / "series.json", exports.plot_payload(r, 3000))
     small = thin(r)
     for ext, fn in (("csv", exports.to_csv), ("oem", exports.to_oem), ("aem", exports.to_aem), ("e", exports.to_stk_e), ("czml", lambda x: json.dumps(exports.to_czml(x)))):
         (d / f"export.{ext}").write_text(fn(small))

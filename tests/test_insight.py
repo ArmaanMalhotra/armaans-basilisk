@@ -1,5 +1,7 @@
 """The verdict, the tested fix, and the flight data behind the View page."""
 import copy
+import csv
+import io
 import time
 from pathlib import Path
 
@@ -299,3 +301,51 @@ def test_failures_are_out_for_the_whole_flight():
     s = run_scenario(sc, light=True).summary
     for c in insight.failures(sc, s):
         assert c["start_h"] == 0 and c["scenario"]["failures"][-1]["start_hours"] == 0
+
+
+def test_a_tumbling_camera_is_told_it_cannot_aim():
+    """A free tumble still points at a target now and then, so the numbers alone look fine."""
+    d = demo(1).model_dump(mode="json")
+    d["spacecraft"]["attitude"].update(mode="tumbling", plan=[])
+    d["spacecraft"]["comms"]["downlink_rate_kbps"] = 5000
+    d["simulation"]["duration_hours"] = 24
+    sc = Scenario.model_validate(d)
+    s = run_scenario(sc, light=True).summary
+    p = insight.problem(sc, s)
+    assert p == {"id": "cannot_aim", "what": "camera"}
+    fix = insight.find_fix(sc, p, s, inline)
+    assert fix and fix["lever"] == "aim" and Scenario.model_validate(fix["scenario"]).spacecraft.attitude.mode != "tumbling"
+    d["spacecraft"]["loads"] = [x for x in d["spacecraft"]["loads"] if x["name"] != "camera"]
+    d["targets"] = []
+    assert insight.problem(Scenario.model_validate(d), s) == {"id": "cannot_aim", "what": "radio"}
+    d["spacecraft"]["comms"].update(band="uhf", downlink_rate_kbps=9.6)
+    assert insight.problem(Scenario.model_validate(d), s)["id"] != "cannot_aim"  # UHF antennas look every way
+
+
+def test_a_laser_out_of_reach_of_its_only_station_needs_another_station():
+    d = demo(2).model_dump(mode="json")
+    d["orbit"] = {"type": "keplerian", "altitude_km": 500, "inclination_deg": 51.6}
+    d["ground_stations"] = [{"name": "Svalbard", "lat_deg": 78.23, "lon_deg": 15.39}]
+    d["spacecraft"]["comms"]["stations"] = None
+    d["simulation"]["duration_hours"] = 24
+    sc = Scenario.model_validate(d)
+    s = run_scenario(sc, light=True).summary
+    p = insight.problem(sc, s)
+    assert p["id"] == "no_contact"  # not "the laser never runs", which is only what follows from it
+    fix = insight.find_fix(sc, p, s, inline)
+    assert fix and fix["lever"] == "station"
+
+
+def test_csv_position_and_attitude_share_a_frame():
+    """Turning the aimed side by the CSV's quaternion must give a direction that points at the Earth in the CSV's own axes."""
+    d = demo(4).model_dump(mode="json")
+    d["simulation"]["duration_hours"] = 3
+    sc = Scenario.model_validate(d)
+    assert sc.spacecraft.attitude.mode == "nadir_pointing"
+    axis = np.array(sc.spacecraft.attitude.pointing_axis_body, float)
+    for row in list(csv.DictReader(io.StringIO(exports.to_csv(run_scenario(sc)))))[10::50]:
+        x, y, z, w = (float(row[f"q_body_to_eci_{k}"]) for k in "xyzw")
+        v = np.array([x, y, z])
+        out = axis + 2 * np.cross(v, np.cross(v, axis) + w * axis)
+        r = np.array([float(row[k]) for k in ("x_km", "y_km", "z_km")])
+        assert np.dot(out, -r / np.linalg.norm(r)) > 0.9999

@@ -24,14 +24,14 @@ export function Readouts({ design, wrong, onGo }: { design: Scenario; wrong: boo
 function Rated({ design, onGo }: { design: Scenario; onGo: (group: string) => void }) {
   const e = useMemo(() => estimate(design), [design])
   const alarm = design.spacecraft.battery.min_soc_alarm, spare = e.madeW - e.lostW - e.wantedW, gap = e.canSendMB - e.collectedMB, down = e.minSoc < alarm
-  const kind = e.onlyHealth ? 'of health data made' : 'made'
+  const kind = e.onlyHealth ? 'of status data made' : 'made'
   return (
     <section className="readouts" aria-label="Quick estimate" aria-live="polite">
       <h2>Quick estimate<span>, first {sig(e.hours)} hours</span>{design.failures.length > 0 && '. It leaves out failures'}</h2>
       <Readout title="Power" tone={e.tones.power} onClick={() => onGo('panels')} value={`${fmtPower(Math.abs(spare))} ${spare < 0 ? 'short' : 'spare'}`}
         detail={`${fmtPower(e.madeW)} made, ${fmtPower(e.wantedW)} used${e.lostW >= 0.005 * e.madeW ? `, ${fmtPower(e.lostW)} lost in wiring and charging` : ''}`} />
-      <Readout title="Battery" tone={e.tones.battery} onClick={() => onGo('power')} value={e.minSoc <= 0.001 ? 'Runs flat' : down ? `Falls to ${fmtPct(e.minSoc)}` : e.shadowLastsH === null ? 'Not used' : fmtTime(e.shadowLastsH)}
-        detail={down ? (e.minSoc <= 0.001 ? `Within the first ${sig(e.hours)} hours` : `Your limit is ${fmtPct(alarm)}`) : e.shadowYearMin === 0 ? 'No shadow all year' : `In shadow. The longest is ${sig(e.shadowYearMin, 2)} min`} />
+      <Readout title="Battery" tone={e.tones.battery} onClick={() => onGo('power')} value={e.minSoc <= 0.001 ? 'Runs flat' : down ? `Falls to ${fmtPct(e.minSoc)}` : e.shadowLastsH === null ? 'Not used' : `Lasts ${fmtTime(e.shadowLastsH)}`}
+        detail={down ? (e.minSoc <= 0.001 ? `Within the first ${sig(e.hours)} hours` : `Your limit is ${fmtPct(alarm)}`) : e.shadowYearMin === 0 ? 'No shadow all year' : `in shadow. The longest all year is ${sig(e.shadowYearMin, 2)} min`} />
       {e.hasData ? <Readout title="Daily data" tone={e.tones.data} word={gap < 0 ? 'Falls behind' : undefined} onClick={() => onGo('radio')} value={gap < 0 ? `${fmtData(-gap)} too much` : e.storageFull ? 'Storage fills up' : `${fmtData(gap)} spare`}
         detail={gap >= 0 && e.storageFull ? `${fmtData(e.lostMB)} lost a day between contacts` : `${fmtData(e.collectedMB)} ${kind}, ${fmtData(e.canSendMB)} can be sent`} />
         : <Readout title="Daily data" tone={null} onClick={() => onGo('radio')} value="None" detail="Nothing makes data" />}

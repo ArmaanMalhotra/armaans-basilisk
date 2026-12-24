@@ -200,7 +200,7 @@ export class GlobeScene {
       this.beam.visible = true
       const len = half < 15 ? reach : Math.min(reach * 0.8, R * 9), wide = Math.tan(Math.min(half, 60) * RAD) * len
       this.beam.position.copy(a); this.beam.quaternion.setFromUnitVectors(Y, bore); this.beam.scale.set(wide, len, wide)
-      ;(this.beam.material as THREE.ShaderMaterial).uniforms.uAlpha.value = half < 15 ? 1.2 : 0.8 - 0.3 * w
+      ;(this.beam.material as THREE.ShaderMaterial).uniforms.uAlpha.value = half < 15 ? 1.2 - w : 0.8 - 0.3 * w  // close up, the eye is inside a narrow beam
     }
     this.link.draw(beam); this.halo.draw(halo)
     const rate = send ? Math.max(0, Math.log10(send.kbps * 1000)) : 0  // 1 kbit/s = 3, 1 Mbit/s = 6, 1 Gbit/s = 9
@@ -235,7 +235,7 @@ export class GlobeScene {
     // ---- draw
     const n0 = Math.max(0.01, Math.min(D * 0.05, Math.max(D - R * 1.6, D * 0.02)))
     this.cam.near = n0; this.cam.far = Math.max(1e8, D * 10); this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld()
-    this.earth.place(this.cam, A(sun), turn, 1, true, 1 - 0.55 * w); this.veilEarth.place(this.cam, A(sun), turn, 0.82 * hid, false)
+    this.earth.place(this.cam, A(sun), turn, 1, true, 1 - 0.75 * w); this.veilEarth.place(this.cam, A(sun), turn, 0.82 * hid, false)
     for (const l of [this.orbit, this.halo, this.rings, this.look]) l.view(W, H, n0)
     this.link.view(W, H, n0, this.clock * (0.25 + 0.12 * rate), 1 + rate * 1.5)
     this.rays.view(W, H, n0, this.clock * 0.9)

@@ -6,6 +6,7 @@ import asyncio
 import ipaddress
 import json
 import os
+import signal
 import tempfile
 import threading
 import time
@@ -13,7 +14,7 @@ import traceback
 import urllib.request
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
-from importlib import resources
+from importlib import metadata, resources
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -93,13 +94,28 @@ _jobs: dict[str, dict] = {}
 _jobs_lock = threading.Lock()
 
 
+_stopping = threading.Event()  # set by Ctrl+C, so that work cut short by it is not reported as a fault
+
+
+def _start_worker():
+    from tqdm import tqdm
+
+    signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C reaches every process; the server stops its workers itself
+    tqdm.set_lock(threading.RLock())  # Basilisk's hidden progress bar would leave a lock behind when a worker is stopped
+    if hasattr(os, "nice"):
+        os.nice(5)  # hundreds of flights in the background should not slow down the page or the rest of the computer
+    montecarlo._worker_init()
+
+
 def executor() -> ProcessPoolExecutor:
     """The shared worker pool. A pool whose worker crashed refuses all further work, so it is replaced."""
     global _executor
+    if _stopping.is_set():
+        raise montecarlo.Cancelled
     with _executor_lock:
         if _executor is None or getattr(_executor, "_broken", False):
             n = int(os.environ.get("ARMAANS_BASILISK_WORKERS", max(1, (os.cpu_count() or 2) - 1)))
-            _executor = ProcessPoolExecutor(max_workers=n, initializer=montecarlo._worker_init)
+            _executor = ProcessPoolExecutor(max_workers=n, initializer=_start_worker)
             _executor.shared = True  # Monte Carlo batches leave one worker free on a shared pool
         return _executor
 
@@ -116,7 +132,10 @@ class SimulationError(RuntimeError):
 
 @app.on_event("shutdown")
 def _shutdown():
+    _stopping.set()
     if _executor is not None:
+        for p in list((_executor._processes or {}).values()):  # do not wait for flights nobody will see
+            p.terminate()
         _executor.shutdown(cancel_futures=True)
 
 
@@ -220,7 +239,10 @@ def _progress(jid: str, i: int, n: int):
 # ------------------------------------------------------------------------------ meta
 @app.get("/api/health")
 def health():
-    from Basilisk import __version__ as bsk
+    try:
+        bsk = metadata.version("bsk")  # without loading Basilisk, which takes seconds the first time: the page waits for this answer
+    except metadata.PackageNotFoundError:
+        from Basilisk import __version__ as bsk
 
     return {"status": "ok", "app": APP_NAME, "version": __version__, "basilisk_version": bsk, "schema_version": SCHEMA_VERSION,
             "workspace": str(storage.home()), "workers": executor()._max_workers}
@@ -681,6 +703,8 @@ def start_study(rid: str, runs: int | None = None):
         except montecarlo.Cancelled:
             pass
         except Exception as e:  # noqa: BLE001
+            if _stopping.is_set():
+                return
             traceback.print_exc()
             if _study["run"] == rid:
                 _study.update(error=_message(e))

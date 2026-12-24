@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { RunMeta } from '../types'
 import { fmtData, fmtPower, fmtRate, sig } from '../format'
 import { TimeChart, type Line } from './Chart'
@@ -24,7 +24,7 @@ const GRAPHS: { title: string; keys: (string | RegExp)[]; unit: (x: number) => s
 ]
 const COLORS = ['var(--accent)', 'var(--power)', 'var(--data)', 'var(--ink)', 'var(--dim)']
 
-export function Engineering({ run, source, clock, from, to, dark, alt }: { run: RunMeta; source: Source; clock: Clock; from: number; to: number; dark: [number, number][]; alt: string | null }) {
+export function Engineering({ run, source, clock, from, to, dark, alt, spans }: { run: RunMeta; source: Source; clock: Clock; from: number; to: number; dark: [number, number][]; alt: string | null; spans: ReactNode }) {
   const [open, setOpen] = useState(false), [s, setS] = useState<Series | null>(null), [bad, setBad] = useState(false)
   useEffect(() => { if (open && !s) source.series().then((x) => setS(x as unknown as Series), () => setBad(true)) }, [open])
   const graphs = s ? GRAPHS.map((g) => ({ ...g, keys: Object.keys(s).filter((k) => g.keys.some((q) => (typeof q === 'string' ? q === k : q.test(k)))) })).filter((g) => g.keys.some((k) => s[k].y.some((v) => Math.abs(v) > 1e-9))) : []
@@ -32,11 +32,12 @@ export function Engineering({ run, source, clock, from, to, dark, alt }: { run: 
     <details className="fold" onToggle={(e) => setOpen(e.currentTarget.open)}><summary>All engineering data</summary>
       {open && <>
         {alt && <p className="hint">The graphs show the original design.</p>}
+        <div className="spanbar still">{spans}</div>
         {bad ? <p>The data could not be loaded.</p> : !s ? <p className="hint">Loading…</p> : <div className="many">{graphs.map((g) => {
           // panels that do exactly the same are drawn once
           const uniq: Line[] = []
           for (const k of g.keys) { const same = uniq.find((u) => (u.y as number[]).length === s[k].y.length && (u.y as number[]).every((v, i) => v === s[k].y[i])), name = g.names?.[k] ?? k.replace(/^panel:/, '').replace(/_W$/, ''); if (same) same.name += `, ${name}`; else if (uniq.length < 5) uniq.push({ name, color: COLORS[uniq.length], t: s[k].t_h.map((h) => h * 3600), y: s[k].y }) }
-          return <div key={g.title}><h3>{g.title}</h3><TimeChart label={g.title} lines={uniq} from={from} to={to} dark={dark} unit={g.unit} clock={clock} height={150} /></div>
+          return <div key={g.title}><h3>{g.title}{uniq.length === 1 && uniq[0].name.includes(',') && <em>{uniq[0].name}</em>}</h3><TimeChart label={g.title} lines={uniq} from={from} to={to} dark={dark} unit={g.unit} clock={clock} height={150} /></div>
         })}</div>}
         <Passes run={run} clock={clock} />
         <Table title="Time in shadow" head={['Starts', 'Lasts, min']} rows={run.eclipses.map((e) => ({ t: e.start_s, cells: [missionTime(e.start_s), sig(e.duration_s / 60)] }))} clock={clock} />
@@ -45,9 +46,15 @@ export function Engineering({ run, source, clock, from, to, dark, alt }: { run: 
     </details>
   )
 }
-const UNITS: [RegExp, string][] = [[/_MB_per_day$/, 'MB a day'], [/_Wh$/, 'Wh'], [/_W$/, 'W'], [/_MB$/, 'MB'], [/_kbps$/, 'kbit/s'], [/_km$/, 'km'], [/_dB$/, 'dB'], [/_deg(_\w+)?$/, '°'], [/_hours(_p\d+)?$/, 'h'], [/_min(utes)?(_total)?$/, 'min'], [/_utc_s$|_s$/, 's'], [/_fraction(_\w+)?$/, 'as a share of 1']]
+const UNITS: [RegExp, string][] = [[/_MB_per_day$/, 'MB a day'], [/_Wh$/, 'Wh'], [/_W$/, 'W'], [/_MB$/, 'MB'], [/_kbps$/, 'kbit/s'], [/_km$/, 'km'], [/_dB$/, 'dB'], [/_deg(_\w+)?$/, '°'], [/_hours(_p\d+)?$/, 'h'], [/_min(utes)?(_total)?$/, 'min'], [/_utc_s$|_s$/, 's'], [/_fraction(_\w+)?$/, 'share']]
+const PLAIN: Record<string, string> = {
+  duration_hours: 'Length of the flight, h', orbit_period_min: 'One orbit, min', min_soc: 'Lowest charge', min_soc_utc_s: 'Lowest charge happens at, s', final_soc: 'Charge at the end', settled_min_soc: 'Usual lowest charge', settled_min_soc_s: 'Usual lowest charge happens at, s', deepest_dip: 'Deepest dip (depth of discharge)',
+  max_eclipse_min: 'Longest shadow, min', eclipse_fraction: 'Share of time in shadow', downlink_fraction: 'Share of time sending', orbit_avg_losses_W: 'Average lost in wiring and charging, W', orbit_avg_losses_taken_W: 'Average lost, only power that was used, W', orbit_avg_unused_W: 'Average turned away by a full battery, W', orbit_avg_delivered_W: 'Average delivered after losses, W',
+  orbit_avg_generated_W: 'Average made, W', orbit_avg_consumed_W: 'Average used, W', orbit_avg_unserved_W: 'Average not given, W', orbit_avg_margin_W: 'Average to spare, W', battery_alarm: 'Fell below your limit',
+}
 /** min_soc_utc_s → Min charge at, s */
 function words(k: string): string {
+  if (PLAIN[k]) return PLAIN[k]
   const u = UNITS.find(([r]) => r.test(k) && k !== 'min_soc'), t = (/_utc_s$/.test(k) || k.endsWith('soc_s') || k.endsWith('dip_s') ? k.replace(/(_utc)?_s$/, '_happens_at') : u ? k.replace(/_(MB_per_day|Wh|W|MB|kbps|km|dB|hours|min|minutes|fraction|s)$/, '').replace(/_deg(?=_|$)|_hours(?=_)|_minutes(?=_)|_fraction(?=_)/, '') : k)
     .replace(/_/g, ' ').replace(/\bsoc\b/g, 'charge').replace(/\bavg\b/g, 'average').replace(/\bmin\b/g, 'lowest').replace(/\bmax\b/g, 'highest').replace(/\bp(\d\d)\b/g, '($1% are below this)')
   return `${t[0].toUpperCase()}${t.slice(1)}${u ? `, ${u[1]}` : ''}`

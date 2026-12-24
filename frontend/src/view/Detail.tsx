@@ -13,12 +13,13 @@ import { Engineering } from './Engineering'
 
 const Section = ({ title, find, children }: { title: string; find: ReactNode; children?: ReactNode }) => <section className="q"><h2>{title}</h2><p className="find">{find}</p>{children}</section>
 type Span = 'all' | 'day' | 'orbits'
+export const Spans = ({ span, set, hours }: { span: Span; set: (s: Span) => void; hours: number }) => <div role="radiogroup" aria-label="Time shown">{([['all', 'Whole flight'], ...(hours > 30 ? [['day', 'One day']] : []), ['orbits', 'Three orbits']] as [Span, string][]).map(([k, n]) => <button key={k} type="button" role="radio" aria-checked={span === k} onClick={() => set(k)}>{n}</button>)}</div>
 
 export function Detail({ run, flight: f, clock, study, first, source, now }: { run: RunMeta; flight: Flight; clock: Clock; study: Study | null; first: RunMeta; source: Source; now: Case | null }) {
   const [span, setSpan] = useState<Span>('all'), t = useTime(clock, 2), v = f.viz, sp = run.scenario.spacecraft, P = v.period_s, hours = f.end / 3600
   // a day or three orbits: the page of time that holds the moment on the globe, so the graph does not slide about
   const page = (len: number): [number, number] => { if (len >= f.end) return [0, f.end]; const k = Math.min(Math.floor(t / len), Math.ceil(f.end / len) - 1); return [k * len, Math.min(f.end, (k + 1) * len)] }
-  const [a, b] = page(span === 'all' ? f.end : span === 'day' ? 86400 : 3 * P), [pa, pb] = page(3 * P)
+  const [fine, setFine] = useState<Span>('orbits'), of = (s: Span) => page(s === 'all' ? f.end : s === 'day' ? 86400 : 3 * P), [a, b] = of(span), [ea, eb] = of(fine)
   const both = { clock, dark: v.dark }, hasData = !!v.storage_MB && run.summary.data_generated_MB_per_day > 0
   const parts = powerParts(run), stationRows = useMemo(() => run.scenario.ground_stations.map((g) => ({ name: g.name, spans: run.passes.filter((p) => p.station === g.name && (p.kind ?? 'station') === 'station' && !p.unavailable).map((p) => ({ a: p.aos_s, b: p.los_s, text: `${missionTime(p.aos_s)}, ${sig(p.duration_s / 60, 2)} min, up to ${Math.round(p.max_elevation_deg)}° high${p.data_MB ? `, ${fmtData(p.data_MB)} sent` : ''}` })) })), [run])
   const lines = useMemo(() => ({
@@ -28,21 +29,22 @@ export function Detail({ run, flight: f, clock, study, first, source, now }: { r
     store: v.storage_MB ? [{ name: 'waiting on board', color: 'var(--data)', t: v.t, y: v.storage_MB, fill: true }] : [],
   }), [v])
   const s = run.summary, alarm = sp.battery.min_soc_alarm, alt = now && study ? caseName(now, study.fix) : null, chance = now?.id === 'fix' ? study?.chance_fix : study?.chance, life = now?.lifetime ?? study?.lifetime, more = study && stationFinding(study.stations, study.problem), wait = study && !study.done ? 'Still working…' : 'Not available.'
-  const low = s.battery_alarm || v.dead.length ? { t: s.min_soc_utc_s, y: s.min_soc * 100, text: `Lowest: ${fmtPct(s.min_soc)}` } : { t: s.settled_min_soc_s, y: s.settled_min_soc * 100, text: `Lowest once settled: ${fmtPct(s.settled_min_soc)}` }
+  const low = s.battery_alarm || v.dead.length ? { t: s.min_soc_utc_s, y: s.min_soc * 100, text: `Lowest: ${fmtPct(s.min_soc)}` } : { t: s.settled_min_soc_s, y: s.settled_min_soc * 100, text: `Usual lowest: ${fmtPct(s.settled_min_soc)}` }
   return (
     <div id="detail" className="detail">
+      <div className="timed">
       <div className="spanbar">
         {alt && <span className="alt">Showing: {alt}</span>}
-        <div role="radiogroup" aria-label="Time shown">{([['all', 'Whole flight'], ...(hours > 30 ? [['day', 'One day']] : []), ['orbits', 'Three orbits']] as [Span, string][]).map(([k, n]) => <button key={k} type="button" role="radio" aria-checked={span === k} onClick={() => setSpan(k)}>{n}</button>)}</div>
+        <Spans span={span} set={setSpan} hours={hours} />
       </div>
       <Section title="Will the battery last?" find={batteryFinding(run, v)}>
-        <TimeChart label="Battery charge over time" lines={lines.soc} from={a} to={b} {...both} min={0} max={105} refs={[{ y: alarm * 100, name: `Limit ${fmtPct(alarm)}` }]} mark={low} unit={(x) => `${Math.round(x)}%`} />
-        <p className="hint">Dark bands: in Earth’s shadow.</p>
+        <TimeChart label="Battery charge over time" lines={lines.soc} from={a} to={b} {...both} min={0} max={105} refs={[{ y: alarm * 100, name: `Your limit, ${fmtPct(alarm)}` }]} mark={low} unit={(x) => `${Math.round(x)}%`} />
+        <p className="hint">Shaded bands: in Earth’s shadow.</p>
       </Section>
       <Section title="Where does the power go?" find={powerFinding(run)}>
         <div className="pair">
           <div><h3>Average use</h3><Bars label="Average power" rows={parts.map((p) => ({ name: p.name, v: p.v, color: p.kind === 'lost' ? 'var(--faint)' : 'var(--accent)' }))} unit={fmtPower} /></div>
-          <div><h3>Made and used, three orbits</h3><TimeChart label="Power made and used" lines={lines.power} from={pa} to={pb} {...both} min={0} unit={(x) => fmtPower(x)} height={170} /></div>
+          <div><h3>Made and used</h3><TimeChart label="Power made and used" lines={lines.power} from={a} to={b} {...both} min={0} unit={(x) => fmtPower(x)} height={170} /></div>
         </div>
       </Section>
       {sp.comms.enabled && hasData && <Section title="Does the data get down?" find={dataFinding(run)}>
@@ -54,15 +56,16 @@ export function Detail({ run, flight: f, clock, study, first, source, now }: { r
       {run.scenario.ground_stations.length > 0 && <Section title="When can we talk to it?" find={<>{contactFinding(run)} {!alt && more}</>}>
         <Contacts rows={stationRows} from={a} to={b} clock={clock} />
       </Section>}
+      </div>
       <Section title="What could go wrong?" find={chance ? `${now && now.id !== 'fix' ? 'As designed: ' : ''}${chanceFinding(chance).replace(/^I/, now && now.id !== 'fix' ? 'i' : 'I')}` : wait}>
-        {chance && chance.spare.length > 1 && <><h3>{{ data: 'Room left for data a day, every test run', power: 'Power to spare, every test run', battery: 'Lowest charge above the limit, every test run' }[chance.about]}</h3><Spread label="Outcome of every test run" values={chance.spare} unit={chance.about === 'data' ? (x) => (x < 0 ? `−${fmtData(-x)}` : fmtData(x)) : chance.about === 'battery' ? fmtPct : fmtPower} zero={{ data: 'just enough', power: 'breaks even', battery: 'the limit' }[chance.about]} />
+        {chance && chance.about !== 'other' && chance.spare.length > 1 && <><h3>{{ data: 'Room left for data a day, every test run', power: 'Power to spare, every test run', battery: 'Lowest charge above the limit, every test run' }[chance.about]}</h3><Spread label="Outcome of every test run" values={chance.spare} unit={chance.about === 'data' ? (x) => (x < 0 ? `−${fmtData(-x)}` : fmtData(x)) : chance.about === 'battery' ? fmtPct : fmtPower} zero={{ data: 'just enough', power: 'breaks even', battery: 'the limit' }[chance.about]} />
           <p className="hint">Each run changes the parts a little and starts elsewhere in the orbit.</p></>}
         {study?.review && study.review.rows.length > 0 && <Review rows={study.review.rows} passed={study.review.passed} fixed={!!study.review.fixed} alarm={first.scenario.spacecraft.battery.min_soc_alarm} />}
       </Section>
       {life ? <Section title="How long will it stay up?" find={lifeFinding(life, first.scenario.mission.propulsive_disposal)}><Decay life={life} /></Section>
         : study?.done && <Section title="How long will it stay up?" find="Air drag is too weak here to tell." />}
       <Trust run={run} />
-      <Engineering run={run} source={source} clock={clock} from={a} to={b} dark={v.dark} alt={alt} />
+      <Engineering run={run} source={source} clock={clock} from={ea} to={eb} dark={v.dark} alt={alt} spans={<Spans span={fine} set={setFine} hours={hours} />} />
       <Downloads run={first} source={source} />
     </div>
   )
@@ -81,18 +84,18 @@ function Review({ rows, passed, fixed, alarm }: { rows: NonNullable<Study['revie
 }
 
 function Decay({ life }: { life: Life }) {
-  const [box, w] = useWidth<HTMLDivElement>(), [at, setAt] = useState<number | null>(null), h = life.history as Record<'weak' | 'average' | 'strong', [number, number][]>, H = 190, L = 58, limit = life.mission_years + 5
-  const end = Math.min(26, Math.max(limit * 1.08, ...(['weak', 'average', 'strong'] as const).map((k) => h[k][h[k].length - 1][0]))), top = Math.max(...h.weak.map((p) => p[1])) * 1.04, X = (y: number) => L + y / end * (w - L - 14), Y = (k: number) => 12 + (1 - k / top) * (H - 36)
+  const [box, w] = useWidth<HTMLDivElement>(), [at, setAt] = useState<number | null>(null), h = life.history as Record<'weak' | 'average' | 'strong', [number, number][]>, H = 206, L = 58, limit = life.mission_years + 5
+  const end = Math.min(26, Math.max(limit * 1.08, ...(['weak', 'average', 'strong'] as const).map((k) => h[k][h[k].length - 1][0]))), top = Math.max(...h.weak.map((p) => p[1])) * 1.04, X = (y: number) => L + y / end * (w - L - 14), Y = (k: number) => 28 + (1 - k / top) * (H - 52)
   const path = (p: [number, number][]) => p.filter((q) => q[0] <= end).map((q, i) => `${i ? 'L' : 'M'}${X(q[0]).toFixed(1)} ${Y(q[1]).toFixed(1)}`).join('')
   const alt = (p: [number, number][], y: number) => { const i = p.findIndex((q) => q[0] >= y); return i < 0 ? 0 : i === 0 ? p[0][1] : p[i - 1][1] + (p[i][1] - p[i - 1][1]) * (y - p[i - 1][0]) / (p[i][0] - p[i - 1][0]) }
-  const kinds = [{ k: 'weak', name: 'quiet Sun', color: 'var(--faint)' }, { k: 'average', name: 'average Sun', color: 'var(--accent)' }, { k: 'strong', name: 'active Sun', color: 'var(--dim)' }] as const
+  const kinds = [{ k: 'weak', name: 'quiet Sun', color: 'var(--ink)', dash: '7 5' }, { k: 'average', name: 'average Sun', color: 'var(--accent)', dash: undefined }, { k: 'strong', name: 'active Sun', color: 'var(--power)', dash: '2 4' }] as const
   return (
     <figure className="chart"><Legend items={[...kinds]} /><div className="plot" ref={box} style={{ height: H }}>
       {w > 0 && <svg width={w} height={H} role="img" aria-label={`Altitude over ${sig(life.years.average)} years`} onPointerMove={(e) => { const b = e.currentTarget.getBoundingClientRect(); setAt(Math.max(0, Math.min(end, (e.clientX - b.left - L) / (w - L - 14) * end))) }} onPointerLeave={() => setAt(null)}>
         {ticks(0, top, 3).map((v) => <g key={v}><line className="grid" x1={L} x2={w - 14} y1={Y(v)} y2={Y(v)} /><text x={L - 8} y={Y(v) + 4} textAnchor="end">{v} km</text></g>)}
         {ticks(0, end, 6).map((v) => <text key={v} x={X(v)} y={H - 6} textAnchor={v === 0 ? 'start' : 'middle'}>{v === 0 ? 'launch' : `${sig(v)} y`}</text>)}
-        <line className="ref" x1={X(limit)} x2={X(limit)} y1={12} y2={H - 24} /><text className="reftext" x={X(limit) + (X(limit) > w * 0.7 ? -6 : 6)} y={24} textAnchor={X(limit) > w * 0.7 ? 'end' : 'start'}>US deadline, {sig(limit)} years</text>
-        {kinds.map((k) => <path key={k.k} d={path(h[k.k])} fill="none" stroke={k.color} strokeWidth={k.k === 'average' ? 2 : 1.3} />)}
+        <line className="ref" x1={X(limit)} x2={X(limit)} y1={20} y2={H - 24} /><text className="reftext" x={X(limit) + (X(limit) > w * 0.7 ? 14 : X(limit) < w * 0.3 ? -14 : 0)} y={13} textAnchor={X(limit) > w * 0.7 ? 'end' : X(limit) < w * 0.3 ? 'start' : 'middle'}>US limit, {sig(limit)} years</text>
+        {kinds.map((k) => <path key={k.k} d={path(h[k.k])} fill="none" stroke={k.color} strokeWidth={k.k === 'average' ? 2 : 1.6} strokeDasharray={k.dash} />)}
         {at !== null && <line className="cross" x1={X(at)} x2={X(at)} y1={12} y2={H - 24} />}
       </svg>}
       {at !== null && <Tip x={X(at)} w={w}><em>After {sig(at, 2)} years</em>{kinds.map((k) => { const a = alt(h[k.k], at); return <span key={k.k}><i style={{ background: k.color }} /><b>{a > 0 ? `${Math.round(a)} km` : 'down'}</b> {k.name}</span> })}</Tip>}

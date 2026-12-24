@@ -5,7 +5,7 @@ import { fmtData, fmtEnergy, fmtPower, fmtRate, fmtTime, plural, sig, clock } fr
 import { BODIES, CELLS, PAYLOADS, RADIOS, SPREADS, TURN_TOLERANCE_DEG } from './defaults'
 import { elements, stateAt } from './estimate'
 import { INPUT } from './findings'
-import { bodyDims, blockInertia, isPayload, payloadSide, sideOf, wingFlags } from './geometry'
+import { antennaAxis, bodyDims, blockInertia, isPayload, payloadSide, sideOf, wingFlags } from './geometry'
 import { clone, DEFAULT_LINK, getPath } from './scenario'
 import settings from './settings.json' with { type: 'json' }
 import { mainPayload, makeAttitude, makePanels, readSimple, withDerived, writeSimple, type Faces } from './simple'
@@ -115,7 +115,7 @@ export function edit(s: Scenario, path: string, value: any): Scenario {
   if (path === 'spacecraft.form_factor') return value === 'custom' ? withDerived(s, (d) => { d.spacecraft.dimensions_m = [...bodyDims(s.spacecraft)] as Vec3; d.spacecraft.form_factor = 'custom' }) : writeSimple(s, 'size', value)
   if (path === 'orbit.type') return withDerived(s, (d) => { d.orbit = newOrbit(s, value) })
   return withDerived(s, (d) => {
-    if (path === 'spacecraft.comms.link') { d.spacecraft.comms.link = value ? clone(DEFAULT_LINK) : null; return }
+    if (path === 'spacecraft.comms.link') { d.spacecraft.comms.link = value ? { ...clone(DEFAULT_LINK), antenna_axis_body: antennaAxis(d.spacecraft) } : null; return }
     if (path === 'spacecraft.attitude.mode') {
       const easy = ({ sun_pointing: 'sun', nadir_pointing: 'earth', tumbling: 'tumbling' } as Record<string, Faces>)[value]
       if (easy && !readSimple(s).faces.custom) Object.assign(d.spacecraft.attitude, makeAttitude(d, easy))

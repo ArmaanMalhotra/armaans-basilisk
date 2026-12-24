@@ -1,6 +1,6 @@
 # Every piece of interface text
 
-Made by `scripts/interface_text.py`. 4122 words. … marks a number or name filled in later.
+Made by `scripts/interface_text.py`. 4306 words. … marks a number or name filled in later.
 
 ## App.tsx
 
@@ -23,6 +23,9 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
 - … things changed
 - Go back to
 - Dismiss
+- Opening the flight…
+- This flight is saved with the engine on your computer. Start the engine, then reload this page.
+- Back to Build
 
 ## OpenMenu.tsx
 
@@ -45,18 +48,19 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
 - armaans-basilisk serve
 - Fly your own design
 - Install the engine
-- Your own designs need the free engine on your computer.
+- This needs a computer, because the engine does not run on a phone.
 - Your design is kept here.
+- Watch the original
+- Download the design file
+- Your own designs need the free engine on your computer.
 - Your computer
 - Windows
 - Mac or Linux
 - Copied
 - Copy the commands
-- Download the design file
 - Paste them into
 - Command Prompt
 - Terminal
-- Watch the original
 - How accurate is this?
 - The numbers in View come from Basilisk, a simulator from the University of Colorado Boulder.
 - Read the full report
@@ -71,6 +75,8 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
 ## api.ts
 
 - The engine answered with error …
+- This needs the engine on your computer.
+- The engine did not answer. Is it still running?
 - The simulation stopped
 - This file could not be read. It should be a saved design, as YAML or JSON.
 - Opening a Satsheet project needs the engine on your computer.
@@ -84,6 +90,7 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
 - Other examples
 - Name of this design
 - Satellite
+- Changed from the
 - Undo my changes
 - How many settings to show
 - Simple
@@ -188,9 +195,9 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
 - About top
 - Front to back
 - Side to side
-- Height
+- Top to bottom
 - Use the usual size
-- Worked out
+- From size and mass
 - Work it out
 - Cross terms are kept.
 - The usual range is … to ……
@@ -212,15 +219,16 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
 - Battery
 - Daily data
 - Mass
-- of health data made
+- of status data made
 - … made, … used…
 - Runs flat
 - Falls to …
 - Not used
+- Lasts …
 - Within the first … hours
 - Your limit is …
 - No shadow all year
-- In shadow. The longest is … min
+- in shadow. The longest all year is … min
 - Falls behind
 - … too much
 - Storage fills up
@@ -386,7 +394,11 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
 - The storage fills up and … a day is lost.
 - Your data is piling up.
 - It collects … a day but can only send down ….
+- The … cannot be aimed.
+- The satellite tumbles freely, so this result counts on luck.
 - The … never runs.
+- It runs over ground stations, but never while one is in reach.
+- Its conditions are never met.
 - It only passes its targets in the dark.
 - It never passes close enough to a target.
 - It can never talk to the ground.
@@ -412,7 +424,7 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
 - About … m² of panels, up from … m², ….
 - Two panel wings with … m² of cells ….
 - Cutting the … from … to … ….
-- A … battery, up from …, ….
+- … … battery, up from …, ….
 - A download speed of about …, up from …, ….
 - One more ground station at … ….
 - Cutting the …’s data from … to … ….
@@ -429,6 +441,7 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
 - Less data
 - More storage
 - New altitude
+- Controlled turning
 - With the fix
 - A panel fails
 - A station fails
@@ -438,19 +451,20 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
 - Targets reached
 - … of …
 - Power to spare
-- Lowest charge once settled
+- Usual lowest charge
+- …… a day
 - Data sent down a day
 - Contact a day
 - Longest wait for contact
-- Worked in … of … test runs.
+- Worked in … of … runs with small changes.
 
 ## model/findings.ts
 
 - No. It is empty after … and off for … of the flight.
 - Not safely. It falls to …, below the … limit.
 - Not for long. It uses more than it gets back.
-- Yes. Once settled it stays above …. The deepest dip (depth of discharge) is ….
-- not used, battery full
+- Yes. After the first orbits it stays above …. The deepest dip (depth of discharge) is ….
+- spare, battery full
 - lost in wiring and charging
 - The panels make … on average, …
 - No. … is lost because the storage fills up.
@@ -466,10 +480,12 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
 - where in the orbit it starts
 - the local time it passes over
 - the start date
-- the data it makes
-- It … in all … test runs.
+- how much data it makes
+- A typical run was …
+- : c.about === 'power' ? fmtPower(-mid) :
+- It … in all … test runs.…
 - It worked in … of … test runs, so the true rate is likely … to ….
-- … What matters most is ….
+- … The result depends most on ….
 - Passes over at … instead
 - Orbit … km too …
 - Starts …
@@ -479,7 +495,7 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
 - Nominal
 - As designed
 - Safe mode, tumbling
-- Tumbling badly, basics only
+- Tumbles out of control, only the basics on
 - End of life
 - Worn panels and battery…
 - Battery recovers
@@ -495,9 +511,8 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
 - About …, without an engine.
 - … That is shorter than the planned ….
 - … Its engine will bring it down in time for the US rule.
-- … That meets the US five-year rule, but not if the Sun stays quiet.
-- … That is too long: US rules want it down within five years of its last day.
-- … US rules want it down within five years of its last day, and it is.
+- US rules allow … years: … at work and 5 to come down.
+- … That is too long. …
 
 ## three/buildScene.ts
 
@@ -513,6 +528,7 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
 - Result
 - Working out the verdict…
 - Testing fixes…
+- Only the laser’s power and aim are simulated.
 - Test runs: …
 - What if
 - As designed
@@ -571,25 +587,25 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
 
 ## view/Detail.tsx
 
+- Time shown
+- Whole flight
+- One day
+- Three orbits
 - …, … min, up to …° high…
 - waiting on board
 - Still working…
 - Not available.
 - Lowest: …
-- Lowest once settled: …
+- Usual lowest: …
 - Showing:
-- Time shown
-- Whole flight
-- One day
-- Three orbits
 - Will the battery last?
 - Battery charge over time
-- Limit …
-- Dark bands: in Earth’s shadow.
+- Your limit, …
+- Shaded bands: in Earth’s shadow.
 - Where does the power go?
 - Average use
 - Average power
-- Made and used, three orbits
+- Made and used
 - Power made and used
 - Does the data get down?
 - Collected and sent
@@ -615,7 +631,7 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
 - Show fewer
 - Show all …
 - Altitude over … years
-- US deadline,
+- US limit,
 - After
 - … km
 - Can I trust this?
@@ -677,7 +693,26 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
 - Value
 - Result
 - MB a day
-- as a share of 1
+- Length of the flight, h
+- One orbit, min
+- Lowest charge
+- Lowest charge happens at, s
+- Charge at the end
+- Usual lowest charge
+- Usual lowest charge happens at, s
+- Deepest dip (depth of discharge)
+- Longest shadow, min
+- Share of time in shadow
+- Share of time sending
+- Average lost in wiring and charging, W
+- Average lost, only power that was used, W
+- Average turned away by a full battery, W
+- Average delivered after losses, W
+- Average made, W
+- Average used, W
+- Average not given, W
+- Average to spare, W
+- Fell below your limit
 - Contacts
 - Station
 - Highest
@@ -732,7 +767,7 @@ Made by `scripts/interface_text.py`. 4122 words. … marks a number or name fill
   - Custom
 - **Mass** (Launch mass): Heavier ones fall back more slowly.
 - **Satellite name** (Spacecraft name): Shown in View.
-- **Width, depth and height** (Body dimensions): With the panels folded.
+- **Size of the body** (Body dimensions): With the panels folded.
 - **Resistance to turning** (Inertia tensor, diagonal): Assumes a solid block.
 - **Area** (Panel area): Covered with cells.
 - **Sunlight turned into power** (Cell efficiency): Good space cells reach 30%.

@@ -1,5 +1,5 @@
 // Small graphs drawn as SVG. Moving over one reads its values; clicking one moves the globe to that moment.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Clock } from './clock'
 import { missionTime } from './TimeBar'
 
@@ -45,7 +45,7 @@ const near = (t: ArrayLike<number>, x: number) => { let lo = 0, hi = t.length - 
 export function TimeChart({ label, lines, from, to, dark, refs = [], mark, unit, clock, min, max, height = 190 }: {
   label: string; lines: Line[]; from: number; to: number; dark?: [number, number][]; refs?: Ref[]; mark?: { t: number; y: number; text: string }; unit: (v: number) => string; clock: Clock; min?: number; max?: number; height?: number
 }) {
-  const [box, w] = useWidth<HTMLDivElement>(), [at, setAt] = useState<number | null>(null), head = useRef<SVGLineElement>(null)
+  const [box, w] = useWidth<HTMLDivElement>(), [at, setAt] = useState<number | null>(null), head = useRef<SVGLineElement>(null), clip = useId()
   const [lo, hi] = useMemo(() => {
     let a = min ?? Infinity, b = max ?? -Infinity
     for (const l of lines) for (let i = near(l.t, from); i < l.t.length && l.t[i] <= to; i++) { a = Math.min(a, l.y[i]); b = Math.max(b, l.y[i]) }
@@ -71,8 +71,9 @@ export function TimeChart({ label, lines, from, to, dark, refs = [], mark, unit,
           {yt.map((v) => <g key={v}><line className="grid" x1={L} x2={w - R} y1={Y(v)} y2={Y(v)} /><text x={L - 8} y={Y(v) + 4} textAnchor="end">{unit(v)}</text></g>)}
           {hours(from, to, W).map((h) => <text key={h.s} x={X(h.s)} y={height - 6} textAnchor={X(h.s) > w - 30 ? 'end' : 'middle'}>{h.text}</text>)}
           {refs.filter((r) => r.y >= lo && r.y <= hi).map((r) => <g key={r.name}><line className="ref" x1={L} x2={w - R} y1={Y(r.y)} y2={Y(r.y)} /><text className="reftext" x={w - R} y={Y(r.y) - 5} textAnchor="end">{r.name}</text></g>)}
-          {lines.map((l, i) => l.fill && <path key={'f' + l.name} d={`${paths[i]}V${Y(Math.max(lo, 0))}H${L}Z`} fill={l.color} opacity={0.12} />)}
-          {lines.map((l, i) => <path key={l.name} d={paths[i]} fill="none" stroke={l.color} strokeWidth={to - from > 90000 && lines.length > 1 ? 1.3 : 1.8} strokeLinejoin="round" />)}
+          <clipPath id={clip}><rect x={L} y={0} width={Math.max(0, W)} height={height} /></clipPath>
+          <g clipPath={`url(#${clip})`}>{lines.map((l, i) => l.fill && <path key={'f' + l.name} d={`${paths[i]}V${Y(Math.max(lo, 0))}H${L}Z`} fill={l.color} opacity={0.12} />)}
+          {lines.map((l, i) => <path key={l.name} d={paths[i]} fill="none" stroke={l.color} strokeWidth={to - from > 90000 && lines.length > 1 ? 1.3 : 1.8} strokeLinejoin="round" />)}</g>
           {mark && mark.t >= from && mark.t <= to && <g><circle className="dot" cx={X(mark.t)} cy={Y(mark.y)} r={4.5} /><text className="marktext" x={X(mark.t) + (X(mark.t) > w * 0.7 ? -10 : 10)} y={Y(mark.y) + (Y(mark.y) > T + H - 16 ? -10 : 18)} textAnchor={X(mark.t) > w * 0.7 ? 'end' : 'start'}>{mark.text}</text></g>}
           <line ref={head} className="now" y1={T} y2={T + H} />
           {at !== null && <line className="cross" x1={X(at)} x2={X(at)} y1={T} y2={T + H} />}
@@ -83,7 +84,7 @@ export function TimeChart({ label, lines, from, to, dark, refs = [], mark, unit,
   )
 }
 export const Tip = ({ x, w, children }: { x: number; w: number; children: ReactNode }) => <div className="charttip" style={x > w / 2 ? { right: w - x + 12 } : { left: x + 12 }}>{children}</div>
-export const Legend = ({ items }: { items: { name: string; color: string }[] }) => <figcaption className="legend">{items.map((l) => <span key={l.name}><i style={{ background: l.color }} />{l.name}</span>)}</figcaption>
+export const Legend = ({ items }: { items: { name: string; color: string; dash?: string }[] }) => <figcaption className="legend">{items.map((l) => <span key={l.name}><i style={{ background: l.dash ? `repeating-linear-gradient(90deg, ${l.color} 0 ${l.dash.split(' ')[0]}px, transparent 0 ${l.dash.split(' ').reduce((a, x) => a + +x, 0)}px)` : l.color }} />{l.name}</span>)}</figcaption>
 
 /** Bars for amounts that belong together, longest first. */
 export function Bars({ label, rows, unit }: { label: string; rows: { name: string; v: number; color?: string }[]; unit: (v: number) => string }) {

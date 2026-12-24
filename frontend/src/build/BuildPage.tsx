@@ -8,7 +8,7 @@ import { SimpleForm } from './SimpleForm'
 
 type Mode = 'simple' | 'advanced'
 const MODE = 'ab.mode'
-export function BuildPage({ design, onChange, onView, busy, changed, demo, onReset }: { design: Scenario; onChange: (s: Scenario) => void; onView: () => void; busy: number | null; changed: boolean; demo: boolean; onReset: () => void }) {
+export function BuildPage({ design, onChange, onView, busy, changed, original, demo, onReset }: { design: Scenario; onChange: (s: Scenario) => void; onView: () => void; busy: number | null; changed: boolean; original: string | null; demo: boolean; onReset: () => void }) {
   const [mode, setMode] = useState<Mode>(() => (localStorage.getItem(MODE) === 'advanced' ? 'advanced' : 'simple')), [open, setOpen] = useState<string[]>(['orbit'])
   const choose = (m: Mode) => { setMode(m); try { localStorage.setItem(MODE, m) } catch { /* it starts in Simple next time */ } }
   const [hover, setHover] = useState<string | null>(null), [sticky, setSticky] = useState<string | null>(null), [fromScene, setFromScene] = useState<string | null>(null)
@@ -25,11 +25,11 @@ export function BuildPage({ design, onChange, onView, busy, changed, demo, onRes
   const active = fromScene ?? hover ?? sticky
   return (
     <main className="build">
-      <div className="inputs" ref={left}>
+      <div className="inputs" ref={left} {...(busy !== null ? { inert: '' } : {})}>
         <header>
           {demo && <p className="lead">Design a small satellite and see if it would work. <button type="button" className="link" onClick={() => document.querySelector<HTMLButtonElement>('.menu > button')?.click()}>Other examples</button></p>}
           <input className="title" aria-label="Name of this design" value={design.name} maxLength={120} onChange={(e) => onChange({ ...design, name: e.target.value, spacecraft: { ...design.spacecraft, name: e.target.value || 'Satellite' } })} />
-          <p>{design.description}{changed && <> <button type="button" className="link" onClick={onReset}>Undo my changes</button></>}</p>
+          {changed ? <p>Changed from the {original}. <button type="button" className="link" onClick={onReset}>Undo my changes</button></p> : <p>{design.description}</p>}
         </header>
         <div className="modes" role="radiogroup" aria-label="How many settings to show">
           {(['simple', 'advanced'] as Mode[]).map((m) => <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => choose(m)}>{m === 'simple' ? 'Simple' : 'Advanced'}</button>)}

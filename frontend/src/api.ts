@@ -12,11 +12,15 @@ let BASE: string | null = null
 export const engineReady = () => BASE !== null
 const KEY = 'ab.engineUrl'
 
+/** An engine that is still starting, or busy, may take a few seconds to answer. A server that is not an engine says so at once. */
 async function probe(base: string): Promise<boolean> {
-  try {
-    const r = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(2000) })
-    return r.ok && (await r.json()).status === 'ok'
-  } catch { return false }
+  for (const wait of [4000, 8000, 16000]) {
+    let r: Response
+    const began = Date.now()
+    try { r = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(wait) }) } catch { if (Date.now() - began >= wait * 0.9) continue; return false }  // Safari names a timeout differently, so go by the time
+    return r.ok && r.json().then((x) => x.status === 'ok', () => false)
+  }
+  return false
 }
 /** Look for an engine: the server this page came from, then ?engine=…, then one used before.
  *  Nothing else is tried, so visitors to the public site never see a "look for devices" question. */
@@ -39,8 +43,12 @@ async function read<T>(r: Response): Promise<T> {
   const d = await r.json().catch(() => null)
   throw new ApiError(r.status, Array.isArray(d?.detail) ? d.detail.map(placed).join('. ') : typeof d?.detail === 'string' ? d.detail : `The engine answered with error ${r.status}`)
 }
-export const get = async <T>(p: string) => read<T>(await fetch(BASE + p))
-export const post = async <T>(p: string, body: unknown) => read<T>(await fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
+const ask = async (p: string, o?: RequestInit) => {
+  if (BASE === null) throw new ApiError(0, 'This needs the engine on your computer.')
+  return fetch(BASE + p, o).catch(() => { throw new ApiError(0, 'The engine did not answer. Is it still running?') })
+}
+export const get = async <T>(p: string) => read<T>(await ask(p))
+export const post = async <T>(p: string, body: unknown) => read<T>(await ask(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
 export const engineUrl = (p: string) => BASE + p
 
 export async function waitFor(job: string, onProgress: (j: Job) => void): Promise<string> {

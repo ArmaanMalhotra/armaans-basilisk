@@ -29,7 +29,7 @@ from typing import Callable, Optional
 from . import montecarlo
 from .schema import Scenario
 
-RANK = ["flat", "low", "draining", "loses_data", "backlog", "idle", "no_contact", "long_gap", "falls_early", "stays_long", "ok"]
+RANK = ["cannot_aim", "flat", "low", "draining", "loses_data", "backlog", "idle", "no_contact", "long_gap", "falls_early", "stays_long", "ok"]
 MARGIN = 0.1       # a fix must leave 10 % to spare, so that small errors do not bring the problem back
 HOLDS = 0.9        # a fix should hold in 9 of 10 runs with small random changes
 MAX_GAP_H = 24.0   # a day without contact: design choice, one missed day of operations
@@ -58,11 +58,29 @@ def _payload_idle(sc: Scenario, s: dict) -> Optional[str]:
     return None
 
 
+def _cannot_aim(sc: Scenario) -> Optional[str]:
+    """What needs aiming on a satellite that tumbles freely. The flight still counts it, by luck of the spin, so the verdict must say so."""
+    sp = sc.spacecraft
+    if sp.attitude.mode != "tumbling":
+        return None
+    for ld in sp.loads:
+        if ld.payload_type in ("camera", "radar", "laser") and ld.when != "never" and ld.power_W > 0:
+            return ld.name
+    return "radio" if sp.comms.enabled and not sp.comms.link and _band(sp.comms) != "uhf" else None
+
+
+def _band(c) -> str:
+    return c.band or ("uhf" if c.downlink_rate_kbps < 300 else "s_band" if c.downlink_rate_kbps < 15000 else "x_band")
+
+
 def problem(sc: Scenario, s: dict, life: Optional[dict] = None) -> dict:
     """The worst problem present, or the tightest margin. `s` is a run's summary."""
     c, bat = sc.spacecraft.comms, sc.spacecraft.battery
     made, room = s.get("data_generated_MB_per_day", 0.0), s.get("downlink_capacity_MB_per_day", 0.0)
     margin, need = s["orbit_avg_margin_W"], s["orbit_avg_consumed_W"] + s["orbit_avg_unserved_W"]
+    loose = _cannot_aim(sc)
+    if loose:
+        return {"id": "cannot_aim", "what": loose}
     if s.get("hours_without_power", 0) > 0 or s["min_soc"] <= 1e-6:
         return {"id": "flat", "short_W": -margin, "hours_off": s.get("hours_without_power", 0.0)}
     if s["battery_alarm"]:
@@ -73,11 +91,12 @@ def problem(sc: Scenario, s: dict, life: Optional[dict] = None) -> dict:
         return {"id": "loses_data", "lost_MB_per_day": s["data_lost_MB"] / s["duration_hours"] * 24, "made": made, "room": room}
     if c.enabled and made > 0 and made > room and (room > 0 or s["usable_contact_minutes"]):
         return {"id": "backlog", "made": made, "room": room}
+    if c.enabled and not s["usable_contact_minutes"]:  # before an idle payload: one that runs over stations is idle because of this
+        return {"id": "no_contact", "stations": len(sc.ground_stations)}
     idle = _payload_idle(sc, s)
     if idle:
-        return {"id": "idle", "payload": idle, "too_dark": s.get("target_accesses_too_dark", 0)}
-    if c.enabled and not s["usable_contact_minutes"]:
-        return {"id": "no_contact", "stations": len(sc.ground_stations)}
+        when = next(ld.when for ld in sc.spacecraft.loads if ld.name == idle)
+        return {"id": "idle", "payload": idle, "over": {"target_access": "target", "ground_pass": "station"}.get(when), "too_dark": s.get("target_accesses_too_dark", 0)}
     if c.enabled and s["longest_gap_hours"] > MAX_GAP_H:
         return {"id": "long_gap", "gap_h": s["longest_gap_hours"]}
     if life:
@@ -103,6 +122,8 @@ def cleared(sc: Scenario, s: dict, was: str) -> bool:
     now = problem(sc, s)["id"]
     if RANK.index(now) <= RANK.index(was):
         return False
+    if was in ("cannot_aim", "no_contact"):  # the change must leave a design that works, not one with the next problem
+        return now in ("long_gap", "falls_early", "stays_long", "ok")
     if RANK.index(was) <= RANK.index("draining"):
         need = s["orbit_avg_consumed_W"] + s["orbit_avg_unserved_W"]
         return s["orbit_avg_margin_W"] >= 0.5 * MARGIN * need and s["min_soc"] >= sc.spacecraft.battery.min_soc_alarm
@@ -145,6 +166,22 @@ def levers(sc: Scenario, p: dict, s: dict) -> list[dict]:
     def lever(key, unit, now, values, change, **more):
         if values:
             out.append({"lever": key, "unit": unit, "from": now, "values": values, "change": change, **more})
+    if p["id"] == "cannot_aim":
+        def aim(d, v):
+            look = next((ld.mounted_on_body for ld in sp.loads if ld.payload_type and ld.mounted_on_body), None) or [0, 0, -1]
+            side = [0, 1, 0] if abs(look[0]) > 0.5 else [1, 0, 0]
+            if v == "earth":
+                d["spacecraft"]["attitude"].update(mode="nadir_pointing", pointing_axis_body=look, secondary_axis_body=side, plan=[])
+                return
+            facing: dict = {}
+            for x in sp.solar_panels:
+                facing[tuple(x.normal_body)] = facing.get(tuple(x.normal_body), 0) + x.area_m2
+            when = {ld.when for ld in sp.loads if ld.payload_type}
+            plan = [{"when": "target_access", "axis_body": look, "tolerance_deg": 2}] if "target_access" in when and sc.targets else []
+            if sc.ground_stations and (c.enabled or "ground_pass" in when):
+                plan.append({"when": "ground_pass", "axis_body": look, "tolerance_deg": 5})
+            d["spacecraft"]["attitude"].update(mode="sun_pointing", pointing_axis_body=list(max(facing, key=facing.get, default=(0, 0, 1))), plan=plan)
+        lever("aim", "", None, ["sun", "earth"], aim)
     if p["id"] in ("flat", "low", "draining"):
         area = sum(x.area_m2 for x in sp.solar_panels)
         got = s["orbit_avg_delivered_W"]
@@ -186,7 +223,7 @@ def levers(sc: Scenario, p: dict, s: dict) -> list[dict]:
         k = (1 + MARGIN) * made / room if room > 0 else 0
         if k > 1 / (1 + MARGIN):
             if not c.link and k:
-                band = c.band or ("uhf" if c.downlink_rate_kbps < 300 else "s_band" if c.downlink_rate_kbps < 15000 else "x_band")
+                band = _band(c)
 
                 def speed(d, v):
                     d["spacecraft"]["comms"]["downlink_rate_kbps"] = v
@@ -352,8 +389,9 @@ def with_spreads(sc: Scenario, runs: Optional[int] = None) -> Scenario:
 def chance(sc: Scenario, cases: list[dict], what: str) -> dict:
     """Outcome of the random runs, and the input that matters most for the thing the verdict is about."""
     ok = [c for c in cases if "error" not in c]
-    n, k = len(ok), sum(c["worked"] for c in ok)
-    about = "data" if what in ("loses_data", "backlog", "data") else "battery" if what in ("low", "battery") else "power"
+    n, k = len(ok), 0 if what == "cannot_aim" else sum(c["worked"] for c in ok)  # every run of a tumbling design tumbles
+    about = "data" if what in ("loses_data", "backlog", "data") else "battery" if what in ("low", "battery") else (
+        "other" if what in ("cannot_aim", "idle", "no_contact", "long_gap", "falls_early", "stays_long") else "power")  # no single number to chart
     for c in ok:
         m = c["metrics"]
         c["score"] = m.get("downlink_capacity_MB_per_day", 0) - m.get("data_generated_MB_per_day", 0) if about == "data" else (

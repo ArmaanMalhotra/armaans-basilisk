@@ -18,7 +18,7 @@ function Box({ value, onChange, label, placeholder, unit, mono, wide }: { value:
   return <><span className={`numbox${wide ? ' wide' : ''}${mono ? ' mono' : ''}`}><input aria-label={label} value={text ?? value} placeholder={placeholder} spellCheck={false} aria-invalid={!!no || undefined} onChange={(e) => { setText(e.target.value); setNo(null); setBad(onChange(e.target.value) === false) }} onBlur={done} onKeyDown={(e) => { if (e.key === 'Enter') done() }} />{unit && <em>{unit}</em>}</span>{no && <span className="refused" role="alert">{no}</span>}</>
 }
 function Numbers({ value, labels, unit, onChange }: { value: number[]; labels: string[]; unit?: string; onChange: (v: number[]) => void }) {
-  return <span className="three">{value.map((x, i) => <Box key={i} label={labels[i]} value={String(Number(x.toPrecision(9)))} onChange={(t) => { const v = num(t); if (!t.trim() || !Number.isFinite(v)) return false; onChange(value.map((y, j) => (j === i ? v : y))) }} />)}{unit && <em>{unit}</em>}</span>
+  return <span className="three">{value.map((x, i) => <span key={i} className="one"><i>{labels[i]}</i><Box label={labels[i]} value={String(Number(x.toPrecision(9)))} onChange={(t) => { const v = num(t); if (!t.trim() || !Number.isFinite(v)) return false; onChange(value.map((y, j) => (j === i ? v : y))) }} /></span>)}{unit && <em>{unit}</em>}</span>
 }
 const Tick = ({ on, onChange, children }: { on: boolean; onChange: (v: boolean) => void; children: ReactNode }) => <label className="tick"><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} /><span>{children}</span></label>
 
@@ -59,7 +59,7 @@ function Field({ e, path, s, onChange }: { e: Setting; path: string; s: Scenario
     }
     case 'vec3': {
       const usual = e.path.endsWith('dimensions_m') && !v, spin = e.path.includes('tumble_rate') || e.path.includes('mrp')
-      return row(<><Numbers value={usual ? bodyDims(s.spacecraft) : v} unit={e.unit} labels={spin ? ['About front', 'About left', 'About top'] : e.path.endsWith('dimensions_m') ? ['Front to back', 'Side to side', 'Height'] : ['X', 'Y', 'Z']} onChange={set} />{e.nullable && v && s.spacecraft.form_factor !== 'custom' && <button type="button" className="link" onClick={() => set(null)}>Use the usual size</button>}</>, null, true)
+      return row(<><Numbers value={usual ? bodyDims(s.spacecraft) : v} unit={e.unit} labels={spin ? ['About front', 'About left', 'About top'] : e.path.endsWith('dimensions_m') ? ['Front to back', 'Side to side', 'Top to bottom'] : ['X', 'Y', 'Z']} onChange={set} />{e.nullable && v && s.spacecraft.form_factor !== 'custom' && <button type="button" className="link" onClick={() => set(null)}>Use the usual size</button>}</>, null, true)
     }
     case 'inertia': {
       const m = v as Vec3[], auto = inertiaIsAuto(s), cross = m.some((r, i) => r.some((x, j) => i !== j && x !== 0))
