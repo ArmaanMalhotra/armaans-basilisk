@@ -9,16 +9,15 @@ Read `SPEC.md` first, then this file.
 
 ## In progress
 
-- Milestone 5: View first screen. The page, verdict text, switches, time bar and What if are in place; finish wording, phone layout, tests, then the reviewer.
+- Reviewer pass on View and Advanced (milestones 5 to 7), then milestone 9.
 
 ## Backlog (ranked)
 
-5. View first screen: verdict, fix finder, random runs, layer switches, time bar
-6. View detail sections
-7. Advanced mode
-8. Five demos, changed-design path on the website, new frame, old pages retired
-9. Known faults, writing pass, phone layout, speed
-10. README and screenshots
+1. Reviewer agent on the running site, two roles; fix what it finds
+2. Milestone 9: known faults double-check, COPY.md and cut a fifth, phone layout, speed, reviewer
+3. Test the install commands from a zip in a fresh environment
+4. Milestone 10: README with new screenshots, REPORT.md
+5. Another round of the ten weakest things
 
 ## Done
 
@@ -30,7 +29,8 @@ Read `SPEC.md` first, then this file.
 | 2. Setting registry, defaults, schema additions, design model, quick estimate, five demo designs, tests | `c03b5ef` |
 | Milestone 3: Build in Simple mode with the live satellite | `eecbcab` |
 | Milestone 3 review: 12 findings fixed on Build. Engine: verdict, tested fix, random runs, what-if cases, compact flight data, demo builder | `3dfadca` |
-| Milestone 4: Three.js globe with the satellite, orbit, stations and data beam, tested against the old view | this commit |
+| Milestone 4: Three.js globe with the satellite, orbit, stations and data beam, tested against the old view | `495fe2d` |
+| Milestones 5 to 8: View's text, What if, seven detail sections, menus, install panel, old links, Advanced mode, browser tests for all of it | this commit |
 
 ## Blocked
 
@@ -84,3 +84,20 @@ How: everything is placed relative to the camera in double precision, and Earth 
 - The satellite is drawn larger than life when far away, and the page says by how much. Angles, beams and contacts always use its true position.
 - A fix that holds in fewer than 9 of 10 random runs is replaced by a larger one, which is flown the same way. The imager's first fix only held in 53 of 100 runs.
 - The browser tests need the saved demos: `python scripts/build_demo.py` first.
+
+### Milestones 5 to 8
+
+- **Graphs are drawn by the page itself**, not by Plotly. They share the globe's clock, and the page is about 1 MB smaller. Cesium and Plotly are no longer installed; the retired pages in `frontend/src/legacy/` need them and are not built.
+- **Power is yellow and data is cyan in graphs too**, as the specification asks. A colour checker finds them easy to tell apart for colour-blind readers, but brighter than its usual range for a dark page. Kept, because matching the globe matters more.
+- **The imager flies at 510 km, not 520.** At 520 km it stayed up slightly longer than the US five-year rule allows, so fixing its data problem only revealed a second problem.
+- **The install commands fetch a zip from GitHub**, so visitors do not need git. They install whatever is on `main`, so they give the new version only after this branch is published.
+- **Advanced has all 138 settings.** A browser test opens every menu on five designs and checks that each one appears. Another changes every setting of all 13 designs and checks Simple never overwrites it. The engine accepted all 2,157 designs made this way.
+- Turning on reaction wheels also sets the time step to 1 s, because the engine refuses anything longer.
+- In Advanced, choosing a size fills in its usual mass, panels and battery, as it does in Simple.
+- Example 01 now has textbook wiring and battery losses. Examples 02 to 05 and 08 still have none; they are only reachable from the command line.
+- **Fixed a bug found while testing:** a satellite that burned up during a flight could carry on flying when progress was being reported. It now stops, and a test covers it.
+- The harder cases are flown on the fixed design when there is a fix. Before, a design that already failed simply failed all of them.
+- Verdict numbers add up: power shown for a flat battery is what the panels deliver after losses.
+- Building the five demos takes about 30 minutes on 8 cores, so the publishing job may now take up to 3 hours before it gives up (it was 90 minutes).
+- Checks at this commit: 273 Python tests, 24 of 24 validation checks, 461 page tests, 21 browser tests. The install commands were run from a zip in a clean environment and flew a design.
+

@@ -21,7 +21,7 @@
    },
    "orbit": {
     "type": "sun_synchronous",
-    "altitude_km": 520.0,
+    "altitude_km": 510.0,
     "ltan_hours": 10.5,
     "true_anomaly_deg": 0.0
    },
@@ -288,15 +288,15 @@
    }
   },
   "summary": {
-   "orbit_avg_generated_W": 30.847,
-   "orbit_avg_consumed_W": 9.664,
-   "orbit_avg_losses_W": 7.897,
+   "orbit_avg_generated_W": 30.961,
+   "orbit_avg_consumed_W": 9.633,
+   "orbit_avg_losses_W": 7.923,
    "orbit_avg_unserved_W": 0.0,
-   "orbit_avg_margin_W": 13.286,
+   "orbit_avg_margin_W": 13.405,
    "min_soc": 0.8727,
-   "max_eclipse_minutes": 34.63,
-   "data_generated_MB_per_day": 3823.3,
-   "downlink_capacity_MB_per_day": 2773.75,
+   "max_eclipse_minutes": 34.66,
+   "data_generated_MB_per_day": 3760.8,
+   "downlink_capacity_MB_per_day": 2716.25,
    "data_lost_MB": 0.0,
    "hours_without_power": 0.0
   }

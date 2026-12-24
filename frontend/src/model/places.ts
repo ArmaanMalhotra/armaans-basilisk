@@ -1,5 +1,5 @@
 // Places to pick from. Station positions are the public sites of commercial and university networks.
-import stations from '../../../armaans_basilisk/stations.json'
+import stations from '../../../armaans_basilisk/stations.json' with { type: 'json' }
 import type { GroundStation, Target } from '../types'
 import { TARGET_ELEVATION_DEG, TARGET_SUN_DEG } from './defaults'
 const st = (name: string, lat_deg: number, lon_deg: number, alt_m: number, min_elevation_deg: number): GroundStation => ({ name, lat_deg, lon_deg, alt_m, min_elevation_deg, g_over_t_dBK: null })

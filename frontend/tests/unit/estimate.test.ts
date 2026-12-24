@@ -1,6 +1,6 @@
 // The quick estimate beside the satellite, against the full Basilisk result for every demo. Target: within 10%.
 import { describe, expect, it } from 'vitest'
-import results from '../fixtures/demo_results.json'
+import results from '../fixtures/demo_results.json' with { type: 'json' }
 import type { Scenario } from '../../src/types'
 import { estimate } from '../../src/model/estimate'
 import { upgradeScenario } from '../../src/model/scenario'

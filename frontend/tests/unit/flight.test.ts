@@ -1,6 +1,6 @@
 // Is the globe drawn in the right place? Compared with the file the old Cesium view drew, and with Basilisk's own contact times.
 import { describe, expect, it } from 'vitest'
-import ref from '../fixtures/flight_reference.json'
+import ref from '../fixtures/flight_reference.json' with { type: 'json' }
 import { Flight, elevation, ground, type Quat, type Viz } from '../../src/model/flight'
 import type { Vec3 } from '../../src/types'
 

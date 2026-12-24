@@ -154,15 +154,24 @@ def provenance(sc: Scenario, wall_s: float, seed=None) -> dict:
 
 
 # ------------------------------------------------------------------------------- runner
-def run_scenario(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int = 0, light: bool = False) -> RunResult:
-    """Build, run and post-process. `light=True` skips geometry products not needed for Monte Carlo."""
+def run_scenario(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int = 0, light: bool = False, tick=None) -> RunResult:
+    """Build, run and post-process. `light=True` skips geometry products not needed for Monte Carlo.
+    `tick(fraction)` is called about 40 times on the way, and does not change the result."""
     from Basilisk.utilities import macros
 
     t0 = time.perf_counter()
     b = build(sc, pointing_error_deg=pointing_error_deg, rng_seed=rng_seed)
     b.sim.InitializeSimulation()
-    b.sim.ConfigureStopTime(b.stop_ns)
-    b.sim.ExecuteSimulation()
+    step_ns = round(float(b.meta["step_s"]) * 1e9)
+    for i in range(1, 41) if tick else (40,):
+        at = b.stop_ns if i == 40 else b.stop_ns * i // 40 // step_ns * step_ns
+        if at > 0:
+            b.sim.ConfigureStopTime(at)
+            b.sim.ExecuteSimulation()
+            if b.sim.TotalSim.CurrentNanos < at:  # it fell back to Earth: another step would start it again
+                break
+        if tick and i < 40:
+            tick(i / 40)
     wall = time.perf_counter() - t0
     rec = b.recorders
     start = datetime.fromisoformat(b.meta["start_utc"])

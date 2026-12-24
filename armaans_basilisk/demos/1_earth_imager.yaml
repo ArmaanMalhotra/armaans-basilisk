@@ -3,7 +3,7 @@ name: 6U Earth imager
 description: Photographs eight places in daylight. It collects more than its radio can send. Illustrative numbers.
 simulation: {start_utc: '2027-06-21T00:00:00Z', duration_hours: 48, step_s: 10}
 environment: {gravity: j2, sun_gravity: true, moon_gravity: true, drag: true, drag_coefficient: 2.2, drag_area_m2: 0.14}
-orbit: {type: sun_synchronous, altitude_km: 520, ltan_hours: 10.5}
+orbit: {type: sun_synchronous, altitude_km: 510, ltan_hours: 10.5}
 spacecraft:
   name: Earth imager
   form_factor: 6U

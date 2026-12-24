@@ -1,6 +1,6 @@
 // Opening designs: fill in settings that did not exist when a file was saved.
 import type { RfLink, Scenario } from '../types'
-import settings from './settings.json'
+import settings from './settings.json' with { type: 'json' }
 
 /** Same values as RfLink in armaans_basilisk/schema.py. */
 export const DEFAULT_LINK: RfLink = {

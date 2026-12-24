@@ -2,20 +2,23 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Flight } from '../model/flight'
 import { caseName, chanceText, fixText, keyNumbers, verdict } from '../model/verdict'
 import { fmtTime } from '../format'
+import { upgradeScenario } from '../model/scenario'
+import type { Scenario } from '../types'
 import type { ViewName } from '../three/globeScene'
 import { Clock } from './clock'
+import { Detail } from './Detail'
 import { Globe } from './Globe'
 import { Layers, type LayerId } from './Layers'
 import { TimeBar } from './TimeBar'
 import type { Case, Flown, Source, Study } from './result'
 
 const wide = () => matchMedia('(min-width: 861px)').matches
-export function ViewPage({ source, onBack }: { source: Source; onBack: () => void }) {
+export function ViewPage({ source, onBack, onDesign }: { source: Source; onBack: () => void; onDesign: (d: Scenario) => void }) {
   const [main, setMain] = useState<Flown | null>(null), [study, setStudy] = useState<Study | null>(null), [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let gone = false
     setMain(null); setStudy(null); setError(null)
-    source.first().then((x) => { if (!gone) setMain(x) }, (e) => { if (!gone) setError(e.message) })
+    source.first().then((x) => { if (!gone) { setMain(x); onDesign(upgradeScenario(x.run.scenario)) } }, (e) => { if (!gone) setError(e.message) })
     source.study((s) => { if (!gone) setStudy(s) }, () => gone).catch(() => {})
     return () => { gone = true }
   }, [source.key])
@@ -63,7 +66,7 @@ function Flying({ source, main, study }: { source: Source; main: Flown; study: S
         <TimeBar run={shown.data.run} flight={flight} clock={clock} />
         <a className="more" href="#detail" onClick={(e) => { e.preventDefault(); document.getElementById('detail')?.scrollIntoView({ behavior: 'smooth' }) }}>More detail<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.600" aria-hidden><path d="m3 6 5 5 5-5" /></svg></a>
       </section>
-      <div id="detail" />
+      <Detail run={shown.data.run} flight={flight} clock={clock} study={study} first={main.run} source={source} alt={now ? caseName(now, study!.fix) : null} />
     </main>
   )
 }

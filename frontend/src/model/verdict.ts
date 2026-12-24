@@ -58,7 +58,7 @@ export function keyNumbers(p: Problem, r: RunMeta): { label: string; value: stri
   const s = r.summary, d = r.scenario, out: { label: string; value: string; tone?: Tone }[] = [], bat = d.spacecraft.battery.min_soc_alarm
   const m = s.orbit_avg_margin_W as number, need = (s.orbit_avg_consumed_W + s.orbit_avg_unserved_W) as number
   if (p.id === 'flat') {
-    out.push({ label: 'Time without power', value: fmtPct(s.hours_without_power / s.duration_hours), tone: 'bad' }, { label: 'Panels make, on average', value: fmtPower(s.orbit_avg_generated_W) }, { label: 'It needs, on average', value: fmtPower(need) })
+    out.push({ label: 'Time without power', value: fmtPct(s.hours_without_power / s.duration_hours), tone: 'bad' }, { label: 'Panels deliver, after losses', value: fmtPower(s.orbit_avg_generated_W - s.orbit_avg_losses_W) }, { label: 'It needs, on average', value: fmtPower(need) })
   } else {
     if (!(p.id === 'ok' && p.tightest === 'power') && p.id !== 'draining') out.push({ label: 'Power to spare', value: fmtPower(m), tone: m < 0 ? 'bad' : m < 0.05 * need ? 'tight' : 'good' })
     if (!(p.id === 'ok' && p.tightest === 'battery') && p.id !== 'low') out.push({ label: 'Lowest battery charge', value: fmtPct(s.settled_min_soc), tone: s.settled_min_soc < bat ? 'bad' : s.settled_min_soc < bat + 0.1 ? 'tight' : 'good' })

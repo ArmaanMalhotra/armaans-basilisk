@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import coast from '../model/coast-small.json'
+import coast from '../model/coast-small.json' with { type: 'json' }
 import { makeStation, makeTarget, STATIONS, TARGETS } from '../model/places'
 import type { GroundStation, Target } from '../types'
 import { Label } from './controls'

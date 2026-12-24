@@ -390,12 +390,23 @@ def review_table(rev: dict) -> list[dict]:
              "failed": [k["check"] for k in c["checks"] if not k["ok"]]} for c in order]
 
 
+def harder_cases(sc: Scenario, fix: Optional[dict], run: Runner, step: Callable[[str, int, int], None] = lambda *a: None) -> dict:
+    """The design review, on the fixed design when there is a fix: a design that already fails would fail every case."""
+    from . import review
+
+    fixed = bool(fix and fix.get("scenario"))
+    d = Scenario.model_validate(fix["scenario"]) if fixed else sc
+    try:
+        rev = review.run_review(d, review.ReviewOptions(case_hours=min(72.0, max(24.0, d.simulation.duration_hours))), lambda cases, done: run(review.run_variant, [(c,) for c in cases], lambda i, n: done()), lambda i, n: step("review", i, n))
+        return {"rows": review_table(rev), "cases": rev["stats"]["cases"], "passed": rev["stats"]["passed"], "fixed": fixed}
+    except ValueError as e:
+        return {"rows": [], "cases": 0, "passed": 0, "fixed": fixed, "error": str(e)}
+
+
 def study(sc: Scenario, s: dict, run: Runner, save: Callable[[dict, str], dict], runs: Optional[int] = None,
           report: Callable[[dict], None] = lambda x: None, step: Callable[[str, int, int], None] = lambda *a: None) -> dict:
     """Everything the View page shows beyond the run itself, in the order it is most useful. `save(scenario, id)` runs a
     what-if case in full, stores it and returns its run_id and problem. `report` gets the partial answer after every stage."""
-    from . import review
-
     life = lifetime(sc)
     p = problem(sc, s, life)
     out: dict = {"problem": p, "lifetime": life, "fix": None, "cases": [], "chance": None, "chance_fix": None, "stations": None, "review": None, "done": False}
@@ -441,11 +452,7 @@ def study(sc: Scenario, s: dict, run: Runner, save: Callable[[dict, str], dict],
     out["stations"] = next_station(sc, s, run)
     report(out)
     step("review", 0, 1)
-    try:
-        rev = review.run_review(sc, review.ReviewOptions(case_hours=min(72.0, max(24.0, sc.simulation.duration_hours))), lambda cases, done: run(review.run_variant, [(c,) for c in cases], lambda i, n: done()), lambda i, n: step("review", i, n))
-        out["review"] = {"rows": review_table(rev), "cases": rev["stats"]["cases"], "passed": rev["stats"]["passed"]}
-    except ValueError as e:
-        out["review"] = {"rows": [], "cases": 0, "passed": 0, "error": str(e)}
+    out["review"] = harder_cases(sc, out["fix"], run, step)
     out["done"] = True
     report(out)
     return out

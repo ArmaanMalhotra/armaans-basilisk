@@ -6,6 +6,7 @@ import asyncio
 import ipaddress
 import json
 import os
+import tempfile
 import threading
 import time
 import traceback
@@ -147,13 +148,18 @@ def validation_report() -> dict | None:
     return None
 
 
-def _run_job(scenario_json: dict) -> dict:
+def _note(jid: str) -> Path:
+    """Where a worker process writes how far its run has got."""
+    return Path(tempfile.gettempdir()) / f"armaans-basilisk-{jid}.progress"
+
+
+def _run_job(scenario_json: dict, jid: str | None = None) -> dict:
     """Runs in a worker process: simulate, save, return the run id."""
     from .engine import run_scenario
 
     sc = Scenario.model_validate(scenario_json)
     try:
-        r = run_scenario(sc)
+        r = run_scenario(sc, tick=(lambda x: _note(jid).write_text(f"{x:.3f}")) if jid else None)
     except ValueError:
         raise
     except Exception as e:  # noqa: BLE001
@@ -414,7 +420,7 @@ async def start_run(data: Any = Body(...)):
     sc = parse_scenario(data)
     jid = _new_job("run")
     loop = asyncio.get_running_loop()
-    fut = loop.run_in_executor(executor(), _run_job, sc.model_dump(mode="json"))
+    fut = loop.run_in_executor(executor(), _run_job, sc.model_dump(mode="json"), jid)
 
     def done(f):
         try:
@@ -422,6 +428,7 @@ async def start_run(data: Any = Body(...)):
             _update(jid, status="done", progress=1.0, done=1, result_id=res["run_id"])
         except Exception as e:  # noqa: BLE001
             _update(jid, status="error", error=_message(e))
+        _note(jid).unlink(missing_ok=True)
 
     fut.add_done_callback(done)
     return {"job_id": jid}
@@ -591,7 +598,13 @@ def job(jid: str):
         j = _jobs.get(jid)
         if not j:
             raise HTTPException(404)
-        return {**j, "elapsed_s": round(time.time() - j["started"], 2)}
+        out = {**j, "elapsed_s": round(time.time() - j["started"], 2)}
+    if out["kind"] == "run" and out["status"] == "running":
+        try:
+            out["progress"] = float(_note(jid).read_text())
+        except (OSError, ValueError):
+            pass  # not started yet, or being written this moment
+    return out
 
 
 @app.delete("/api/jobs/{jid}")

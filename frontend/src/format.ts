@@ -18,10 +18,10 @@ export const timeParts = (h: number): Out => {
   return h * 60 >= 1 ? [sig(h * 60, 2), 'min'] : [sig(h * 3600, 2), 's']
 }
 export const lengthParts = (m: number): Out => (m >= 1 ? [sig(m), 'm'] : [sig(m * 100, 2), 'cm'])
-const j = (p: Out) => p.join(' ')
-export const fmtPower = (W: number) => (W === 0 ? '0 W' : j(powerParts(W)))
-export const fmtRate = (k: number) => (k === 0 ? '0 kbit/s' : j(rateParts(k)))
-export const fmtData = (m: number) => (m === 0 ? '0 MB' : j(dataParts(m)))
+const j = (p: Out) => p.join('\u00a0')  // a number never parts from its unit
+export const fmtPower = (W: number) => (W === 0 ? '0\u00a0W' : j(powerParts(W)))
+export const fmtRate = (k: number) => (k === 0 ? '0\u00a0kbit/s' : j(rateParts(k)))
+export const fmtData = (m: number) => (m === 0 ? '0\u00a0MB' : j(dataParts(m)))
 export const fmtTime = (h: number) => j(timeParts(h))
 export const fmtEnergy = (e: number) => j(energyParts(e))
 export const fmtPct = (x: number) => `${Math.round(x * 100)}%`

@@ -79,6 +79,13 @@ function propagator(el: Elements): (t: number) => { r: Vec3; v: Vec3 } {
   }
 }
 
+/** Position (m) and velocity (m/s) at the first moment, on axes fixed to the stars. */
+export function stateAt(s: Scenario): { r: Vec3; v: Vec3 } {
+  const el = elements(s), { r } = propagator(el)(0), h = Math.sqrt(MU * el.a * (1 - el.e ** 2))
+  const n: Vec3 = [Math.sin(el.i) * Math.sin(el.raan), -Math.sin(el.i) * Math.cos(el.raan), Math.cos(el.i)], peri: Vec3 = [Math.cos(el.raan) * Math.cos(el.argp) - Math.sin(el.raan) * Math.sin(el.argp) * Math.cos(el.i), Math.sin(el.raan) * Math.cos(el.argp) + Math.cos(el.raan) * Math.sin(el.argp) * Math.cos(el.i), Math.sin(el.argp) * Math.sin(el.i)]
+  return { r, v: mul(cross(n, add(unit(r), mul(peri, el.e))), MU / h) }
+}
+
 interface Site { r: Vec3; up: Vec3; sinMin: number; minSun: number | null }
 function site(g: { lat_deg: number; lon_deg: number; alt_m: number; min_elevation_deg: number; min_sun_elevation_deg?: number | null }): Site {
   const la = g.lat_deg * RAD, lo = g.lon_deg * RAD, N = WGS_A / Math.sqrt(1 - WGS_E2 * Math.sin(la) ** 2), h = g.alt_m ?? 0

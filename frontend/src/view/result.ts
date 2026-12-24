@@ -13,7 +13,7 @@ export interface Life { years: Record<'weak' | 'average' | 'strong', number>; ca
 export interface Study {
   problem: Problem; lifetime: Life | null; fix: Fix | null; cases: Case[]; chance: Chance | null; chance_fix: Chance | null
   stations: { name: string; lat_deg: number; lon_deg: number; gap_h: number; room: number | null; minutes_per_day: number; more_minutes_per_day: number }[] | null
-  review: { rows: Row[]; cases: number; passed: number; error?: string } | null; done: boolean
+  review: { rows: Row[]; cases: number; passed: number; fixed?: boolean; error?: string } | null; done: boolean
   progress?: { stage: string; done: number; total: number; error: string | null }
 }
 export interface Flown { run: RunMeta; viz: Viz }
@@ -22,9 +22,10 @@ export interface Source {
   first(): Promise<Flown>
   study(on: (s: Study) => void, gone: () => boolean): Promise<void>
   other(c: Case): Promise<Flown>
-  series(): Promise<Record<string, { t_h: number[]; v: number[] }>>
+  series(): Promise<Record<string, { t_h: number[]; y: number[] }>>
   export(fmt: string): string
-  validation(): Promise<any>
+  /** Saved files on the website have fewer rows. */
+  thin: boolean
 }
 const file = async <T>(p: string): Promise<T> => { const r = await fetch(p); if (!r.ok) throw new Error('This saved result could not be loaded. Check your connection and try again.'); return r.json() }
 
@@ -37,7 +38,7 @@ export const saved = (demo: string): Source => {
     other: (c) => file<Flown>(`${at}${c.id}.json`),
     series: () => file(at + 'series.json'),
     export: (f) => `${at}export.${f}`,
-    validation: () => file('demo/validation.json'),
+    thin: true,
   }
 }
 export const flown = (rid: string): Source => ({
@@ -56,6 +57,6 @@ export const flown = (rid: string): Source => ({
   },
   other: async (c) => { const [run, viz] = await Promise.all([get<RunMeta>(`/api/runs/${c.run_id}`), get<Viz>(`/api/runs/${c.run_id}/viz`)]); return { run, viz } },
   series: () => get(`/api/runs/${rid}/series?max_points=600`),
-  export: (f) => engineUrl(`/api/runs/${rid}/export/${f}`),
-  validation: () => get('/api/validation'),
+  export: (f) => engineUrl(`/api/runs/${rid}/export/${f === 'e' ? 'stk' : f}`),
+  thin: false,
 })

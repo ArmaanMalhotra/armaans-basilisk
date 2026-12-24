@@ -5,6 +5,7 @@ description: >
   The numbers are placeholders, not team data - replace them with your own power budget.
   Sun-pointing with two deployable wings; the laser payload runs during ground passes (shed below 45 %
   charge) and housekeeping + science data go down over a 9.6 kbit/s UHF radio.
+  Wiring and battery losses are textbook values.
 simulation:
   start_utc: '2027-03-21T00:00:00Z'
   duration_hours: 48
@@ -44,6 +45,7 @@ spacecraft:
     capacity_Wh: 30
     initial_soc: 0.7
     min_soc_alarm: 0.4
+  power_losses: {array_to_bus: 0.85, battery_charge: 0.875, battery_discharge: 0.875}  # Wertz & Larson, SMAD 3rd ed., section 11.4
   comms:
     enabled: true
     downlink_rate_kbps: 9.6

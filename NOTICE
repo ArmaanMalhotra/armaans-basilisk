@@ -15,9 +15,9 @@ This software uses the following third-party components:
   with their licence, inside engine/engine.zip.
 * sgp4 (Brandon Rhodes), MIT License. Its Python files are in engine/engine.zip too.
 * Pyodide, MPL 2.0, loaded from its own CDN by the online demo to run Python in the browser.
-* CesiumJS, Apache License 2.0, Copyright Cesium GS, Inc. and contributors. Includes Natural Earth II imagery
-  (public domain).
-* Plotly.js, MIT License. React, MIT License. js-yaml, MIT License.
+* Three.js, MIT License. Copyright three.js authors.
+* Coastlines from Natural Earth, public domain.
+* React, MIT License. js-yaml, MIT License.
 * FastAPI, Starlette, Pydantic, Uvicorn, PyYAML, NumPy: MIT/BSD licences.
 * Skyfield (validation only), MIT License, with JPL DE421 ephemeris.
 * Two-line element sets are fetched on request from CelesTrak (https://celestrak.org).

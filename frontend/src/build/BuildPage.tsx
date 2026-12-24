@@ -3,21 +3,24 @@ import type { Scenario } from '../types'
 import { problems } from '../model/simple'
 import { Readouts } from './Readouts'
 import { SatelliteView } from './SatelliteView'
+import { AdvancedForm } from './AdvancedForm'
 import { SimpleForm } from './SimpleForm'
 
-export type Mode = 'simple' | 'advanced'
-export function BuildPage({ design, onChange, onView, busy, changed, onReset }: { design: Scenario; onChange: (s: Scenario) => void; onView: () => void; busy: string | null; changed: boolean; onReset: () => void }) {
-  const [mode, setMode] = useState<Mode>('simple')
+type Mode = 'simple' | 'advanced'
+const MODE = 'ab.mode'
+export function BuildPage({ design, onChange, onView, busy, changed, onReset }: { design: Scenario; onChange: (s: Scenario) => void; onView: () => void; busy: number | null; changed: boolean; onReset: () => void }) {
+  const [mode, setMode] = useState<Mode>(() => (localStorage.getItem(MODE) === 'advanced' ? 'advanced' : 'simple')), [open, setOpen] = useState<string[]>(['orbit'])
+  const choose = (m: Mode) => { setMode(m); try { localStorage.setItem(MODE, m) } catch { /* it starts in Simple next time */ } }
   const [hover, setHover] = useState<string | null>(null), [sticky, setSticky] = useState<string | null>(null), [fromScene, setFromScene] = useState<string | null>(null)
   const left = useRef<HTMLDivElement>(null)
   const issues = useMemo(() => problems(design), [design])
   const onFocus = useCallback((g: string | null, stay = false) => { if (stay) setSticky(g); else setHover(g) }, [])
-  const pick = useCallback((g: string) => {
-    setSticky(g)
+  const show = (g: string) => {
     const el = document.getElementById(`g-${g}`)
     el?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
     el?.classList.add('flash'); setTimeout(() => el?.classList.remove('flash'), 900)
-  }, [])
+  }
+  const pick = useCallback((g: string) => { setSticky(g); setOpen([g]); requestAnimationFrame(() => show(g)) }, [])
   useEffect(() => { document.title = `${design.name} | Armaan's Basilisk` }, [design.name])
   const active = fromScene ?? hover ?? sticky
   return (
@@ -27,7 +30,11 @@ export function BuildPage({ design, onChange, onView, busy, changed, onReset }: 
           <input className="title" aria-label="Name of this design" value={design.name} maxLength={120} onChange={(e) => onChange({ ...design, name: e.target.value, spacecraft: { ...design.spacecraft, name: e.target.value || 'Satellite' } })} />
           <p>{design.description}{changed && <> <button type="button" className="link" onClick={onReset}>Undo my changes</button></>}</p>
         </header>
-        <SimpleForm design={design} onChange={onChange} onFocus={onFocus} toAdvanced={() => setMode('advanced')} />
+        <div className="modes" role="radiogroup" aria-label="How many settings to show">
+          {(['simple', 'advanced'] as Mode[]).map((m) => <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => choose(m)}>{m === 'simple' ? 'Simple' : 'Advanced'}</button>)}
+        </div>
+        {mode === 'simple' ? <SimpleForm design={design} onChange={onChange} onFocus={onFocus} toAdvanced={(g) => { choose('advanced'); pick(g) }} />
+          : <AdvancedForm design={design} open={open} setOpen={setOpen} onChange={onChange} onFocus={onFocus} />}
       </div>
       <div className="stage">
         <SatelliteView design={design} focus={active} turnTo={sticky} onPick={pick} onHover={setFromScene} />
@@ -35,7 +42,7 @@ export function BuildPage({ design, onChange, onView, busy, changed, onReset }: 
           <Readouts design={design} onGo={pick} />
           <div className="go">
             {issues.map((i) => <p key={i.text} className="issue">{i.text}</p>)}
-            <button type="button" className="main" disabled={issues.length > 0 || !!busy} onClick={onView}>{busy ?? 'View this satellite'}</button>
+            <button type="button" className="main" disabled={issues.length > 0 || busy !== null} style={busy !== null ? { '--p': `${busy * 100}%` } as React.CSSProperties : undefined} data-busy={busy !== null || undefined} onClick={onView}>{busy === null ? 'View this satellite' : busy < 0.99 ? `Flying it, ${Math.round(busy * 100)}%` : 'Opening the view'}</button>
           </div>
         </div>
       </div>

@@ -2,7 +2,7 @@
 import * as THREE from 'three'
 import type { Vec3 } from '../types'
 import { RE, RP } from '../model/flight'
-import coast from './coastlines.json'
+import coast from './coastlines.json' with { type: 'json' }
 import { COLOR } from './palette'
 
 const SQUASH = RE / RP

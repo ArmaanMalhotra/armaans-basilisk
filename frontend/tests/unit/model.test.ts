@@ -4,9 +4,9 @@ import { BODIES } from '../../src/model/defaults'
 import { bodyAreaLimit, problems, readSimple, writeSimple, type SimpleKey } from '../../src/model/simple'
 import { sameDesign, clone, upgradeScenario } from '../../src/model/scenario'
 import { getPath } from '../../src/model/scenario'
-import decayRef from '../fixtures/decay_reference.json'
-import settings from '../../src/model/settings.json'
-import results from '../fixtures/demo_results.json'
+import decayRef from '../fixtures/decay_reference.json' with { type: 'json' }
+import settings from '../../src/model/settings.json' with { type: 'json' }
+import results from '../fixtures/demo_results.json' with { type: 'json' }
 import { demo, demos, olds, rawDemos, rawOld } from './helpers'
 
 const all = [...demos(), ...olds()]

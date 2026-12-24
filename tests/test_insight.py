@@ -183,6 +183,21 @@ def test_data_is_only_sent_while_the_station_sees_the_satellite(flown):
     assert total == pytest.approx(v["downlinked_MB"][-1], rel=0.05)
 
 
+def test_reporting_progress_does_not_change_the_result():
+    sc, seen = demo(1, hours=3), []
+    a, b = run_scenario(sc), run_scenario(sc, tick=seen.append)
+    assert len(seen) == 39 and seen == sorted(seen)
+    assert np.array_equal(a.t, b.t) and a.summary == b.summary
+    for k in a.series:
+        assert np.array_equal(a.series[k], b.series[k]), k
+
+
+def test_a_satellite_that_burns_up_stays_down_when_progress_is_reported():
+    sc = Scenario.model_validate({"orbit": {"type": "keplerian", "altitude_km": 155, "inclination_deg": 50}, "environment": {"drag": True, "drag_area_m2": 2.0}, "simulation": {"duration_hours": 6}})
+    a, b = run_scenario(sc), run_scenario(sc, tick=lambda x: None)
+    assert a.t[-1] < 3600 and np.array_equal(a.t, b.t)
+
+
 def test_study_in_the_engine(tmp_path, monkeypatch):
     """The whole path the View page uses: run, ask for the study, watch it fill in."""
     monkeypatch.setenv("ARMAANS_BASILISK_HOME", str(tmp_path))
@@ -209,6 +224,7 @@ def _whole_path(c):
     assert c.get(f"/api/runs/{got['cases'][1]['run_id']}/viz").json()["t"][-1] == 86400
     assert got["stations"][0]["more_minutes_per_day"] >= got["stations"][-1]["more_minutes_per_day"]
     assert got["review"]["cases"] == len(got["review"]["rows"]) > 5
+    assert got["review"]["fixed"] == bool((got["fix"] or {}).get("scenario"))
     again = copy.deepcopy(got)
     c.post(f"/api/runs/{rid}/study")
     assert c.get(f"/api/runs/{rid}/study").json() == again, "a finished study is kept, not redone"

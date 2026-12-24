@@ -71,3 +71,10 @@ export const MARGINS = {
   mass: 0.9,          // good: under 90% of the usual launch limit
 }
 export const isLarge = (f: FormFactor) => f === '50kg' || f === '100kg' || f === '200kg'
+
+/** [size, whether it is a share of the design's own value] of the usual error in each setting. The ones insight.py uses by itself are the same there. Design choices: what a first build usually misses its data sheet by. */
+export const SPREADS: Record<string, [number, boolean]> = {
+  'battery.initial_soc': [0.1, false], 'battery.capacity_Wh': [0.03, true], 'panels.efficiency_scale': [0.03, false], 'panels.area_scale': [0.02, false], 'loads.power_scale': [0.05, false], 'spacecraft.mass_kg': [0.03, true],
+  'orbit.raan_deg': [1, false], 'orbit.altitude_km': [5, false], 'orbit.inclination_deg': [0.1, false], 'orbit.true_anomaly_deg': [10, false], 'orbit.ltan_hours': [0.25, false], 'simulation.start_offset_days': [30, false],
+  'attitude.pointing_error_deg': [1, false], 'payloads.data_rate_scale': [0.05, false], 'comms.downlink_rate_kbps': [0.05, true], 'comms.storage_capacity_MB': [0.05, true],
+}

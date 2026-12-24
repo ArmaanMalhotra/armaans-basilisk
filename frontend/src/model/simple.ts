@@ -42,12 +42,21 @@ export function makePanels(s: Scenario, layout: Layout, area: number, efficiency
   const NAMES: Record<string, string> = { '1,0,0': 'front', '-1,0,0': 'back', '0,1,0': 'left', '0,-1,0': 'right', '0,0,1': 'top' }
   return sides.map((v) => ({ name: `${NAMES[v.join()]} panel`, normal_body: v, area_m2: round(area * faceArea(d, side(v)[0]) / total), efficiency, mount: 'body' as const }))
 }
+const keepNames = (s: Scenario, made: SolarPanel[]) => made.map((p) => { const q = s.spacecraft.solar_panels.find((x) => same(x.normal_body, p.normal_body)); return q ? { ...p, name: q.name, mount: q.mount } : p })
+/** The same, keeping the name and drawing of every panel that is still there. */
+function remakePanels(s: Scenario, layout: Layout, area: number, efficiency: number): SolarPanel[] {
+  const old = s.spacecraft.solar_panels, was = readLayout(s)
+  if (was.custom || was.layout !== layout) return makePanels(s, layout, area, efficiency)
+  const made = makePanels(s, layout, area, efficiency)
+  return layout === 'body' ? keepNames(s, made) : made.map((p, i) => { const q = old[i]; return q ? { ...p, name: q.name, mount: q.mount } : p })
+}
 const totalArea = (s: Scenario) => round(s.spacecraft.solar_panels.reduce((a, p) => a + p.area_m2, 0))
 
 function readLayout(s: Scenario): { layout: Layout; custom: boolean } {
   const ps = s.spacecraft.solar_panels
   if (!ps.length) return { layout: 'two', custom: true }
   const wings = wingFlags(s.spacecraft), all = wings.every(Boolean), none = !wings.some(Boolean)
+  if (!ps.every((p) => near(p.efficiency, ps[0].efficiency, 1e-4))) return { layout: all ? 'two' : 'body', custom: true }  // each panel has its own cells
   const oneWay = ps.every((p) => same(p.normal_body, ps[0].normal_body) && near(p.area_m2, ps[0].area_m2))
   if (all && oneWay && (ps.length === 2 || ps.length === 4)) return { layout: ps.length === 2 ? 'two' : 'four', custom: !same(ps[0].normal_body, [0, 0, 1]) }
   if (none) {
@@ -142,7 +151,7 @@ const WRITE: { [K in SimpleKey]: (d: Scenario, v: SimpleValues[K]) => void } = {
     const b = BODIES[v]
     sp.dimensions_m = null
     sp.mass_kg = b.mass
-    if (!custom) sp.solar_panels = makePanels(d, layout, layout === 'body' ? Math.min(bodyAreaLimit(d), b.area[1]) : b.area[1], eff)
+    if (!custom) sp.solar_panels = remakePanels(d, layout, layout === 'body' ? Math.min(bodyAreaLimit(d), b.area[1]) : b.area[1], eff)
     sp.battery.capacity_Wh = b.battery[1]
   },
   mass: (d, v) => { d.spacecraft.mass_kg = v },
@@ -150,14 +159,14 @@ const WRITE: { [K in SimpleKey]: (d: Scenario, v: SimpleValues[K]) => void } = {
     const ps = d.spacecraft.solar_panels, eff = ps[0]?.efficiency ?? CELLS.high.efficiency
     d.spacecraft.solar_panels = makePanels(d, v, v === 'body' ? Math.min(totalArea(d), bodyAreaLimit(d)) : totalArea(d), eff)
   },
-  area: (d, v) => { const { layout } = readLayout(d); d.spacecraft.solar_panels = makePanels(d, layout, v, d.spacecraft.solar_panels[0]?.efficiency ?? CELLS.high.efficiency) },
+  area: (d, v) => { const { layout } = readLayout(d); d.spacecraft.solar_panels = remakePanels(d, layout, v, d.spacecraft.solar_panels[0]?.efficiency ?? CELLS.high.efficiency) },
   cell: (d, v) => { for (const p of d.spacecraft.solar_panels) p.efficiency = CELLS[v].efficiency },
   faces: (d, v) => { Object.assign(d.spacecraft.attitude, makeAttitude(d, v)) },
   battery: (d, v) => { d.spacecraft.battery.capacity_Wh = v },
   always: (d, v) => {
     const l = steady(d)[0]
     if (l) l.power_W = v
-    else d.spacecraft.loads.unshift({ name: 'computer and radio receiver', power_W: v, when: 'always', min_soc: 0, data_rate_kbps: 0, payload_type: null, mounted_on_body: null })
+    else d.spacecraft.loads.push({ name: 'computer and radio receiver', power_W: v, when: 'always', min_soc: 0, data_rate_kbps: 0, payload_type: null, mounted_on_body: null })
   },
   payload: (d, v) => {
     const sp = d.spacecraft, p = mainPayload(d)
@@ -201,7 +210,7 @@ export function tidy(d: Scenario): Scenario {
 }
 
 /** Settings that are worked out from others follow along, but only if nobody has changed them by hand. */
-export function withDerived(before: Scenario, edit: (d: Scenario) => void): Scenario {
+export function withDerived(before: Scenario, edit: (d: Scenario) => void, byHand: { inertia?: boolean; drag?: boolean; faces?: boolean } = {}): Scenario {
   const sp = before.spacecraft, auto = {
     inertia: sp.inertia_kg_m2.every((row, i) => near(row[i], blockInertia(sp.mass_kg, bodyDims(sp))[i][i], 0.03)),
     drag: near(before.environment.drag_area_m2, tumblingArea(sp), 0.03),
@@ -209,21 +218,34 @@ export function withDerived(before: Scenario, edit: (d: Scenario) => void): Scen
   }
   const d = clone(before)
   edit(d)
-  if (auto.inertia) d.spacecraft.inertia_kg_m2 = blockInertia(d.spacecraft.mass_kg, bodyDims(d.spacecraft))
-  if (auto.drag) d.environment.drag_area_m2 = tumblingArea(d.spacecraft)
-  if (!auto.faces.custom && FACES[d.spacecraft.attitude.mode] === auto.faces.faces) Object.assign(d.spacecraft.attitude, makeAttitude(d, auto.faces.faces))
+  if (auto.inertia && !byHand.inertia) d.spacecraft.inertia_kg_m2 = blockInertia(d.spacecraft.mass_kg, bodyDims(d.spacecraft))
+  if (auto.drag && !byHand.drag) d.environment.drag_area_m2 = tumblingArea(d.spacecraft)
+  if (!auto.faces.custom && !byHand.faces && FACES[d.spacecraft.attitude.mode] === auto.faces.faces) Object.assign(d.spacecraft.attitude, makeAttitude(d, auto.faces.faces))
   return tidy(d)
 }
 
+const PRESETS: SimpleKey[] = ['size', 'payload', 'band']  // choosing one again fills its usual numbers back in
 export function writeSimple<K extends SimpleKey>(s: Scenario, key: K, value: SimpleValues[K]): Scenario {
+  const now = readSimple(s)[key]
+  if (!PRESETS.includes(key) && !now.custom && JSON.stringify(now.value) === JSON.stringify(value)) return s
   const relayout = (key === 'payloadSide' || key === 'payload') && readLayout(s).layout === 'body' && !readLayout(s).custom
   return withDerived(s, (d) => {
     WRITE[key](d, value)
     if (key === 'size' && d.spacecraft.form_factor !== 'custom') { d.spacecraft.inertia_kg_m2 = blockInertia(d.spacecraft.mass_kg, bodyDims(d.spacecraft)); d.environment.drag_area_m2 = tumblingArea(d.spacecraft) }
-    if (relayout) d.spacecraft.solar_panels = makePanels(d, 'body', Math.min(totalArea(s), bodyAreaLimit(d)), s.spacecraft.solar_panels[0].efficiency)
+    if (relayout) d.spacecraft.solar_panels = keepNames(s, makePanels(d, 'body', Math.min(totalArea(s), bodyAreaLimit(d)), s.spacecraft.solar_panels[0].efficiency))
   })
 }
 
+const EARTH_KM = 6378.137
+/** What is wrong with the two lines of a TLE, if anything. */
+export function tleProblem(a: string, b: string): string | null {
+  if (!a.trim() || !b.trim()) return 'Paste the two lines that describe the satellite.'
+  for (const [l, n] of [[a.trim(), 1], [b.trim(), 2]] as const) {
+    if (l[0] !== String(n) || l.length !== 69) return `Line ${n} should start with ${n} and have 69 characters. It has ${l.length}.`
+    if ([...l.slice(0, 68)].reduce((t, c) => t + (c === '-' ? 1 : c >= '0' && c <= '9' ? Number(c) : 0), 0) % 10 !== Number(l[68])) return `Line ${n} has a typing error: its check digit does not match.`
+  }
+  return a.trim().slice(2, 7) === b.trim().slice(2, 7) ? null : 'The two lines are about different satellites.'
+}
 /** Things that stop a design from flying, in plain words. */
 export function problems(s: Scenario): { group: string; text: string }[] {
   const out: { group: string; text: string }[] = [], p = s.spacecraft.loads
@@ -236,6 +258,26 @@ export function problems(s: Scenario): { group: string; text: string }[] {
   if (d1) out.push({ group: 'power', text: `Two power users are called "${d1}". Rename one.` })
   if (d2) out.push({ group: 'places', text: `Two places are called "${d2}". Rename one.` })
   if (d3) out.push({ group: 'panels', text: `Two panels are called "${d3}". Rename one.` })
+  const say = (group: string, wrong: unknown, text: string) => { if (wrong) out.push({ group, text }) }
+  const sp = s.spacecraft, a = sp.attitude, sim = s.simulation
+  if (o.type === 'tle') { const t = tleProblem(o.line1, o.line2); say('orbit', t, t ?? '') }
+  if (o.type === 'keplerian') {
+    say('orbit', h === null && !o.semi_major_axis_km, 'The orbit needs an altitude.')
+    const low = (o.semi_major_axis_km ?? EARTH_KM + (h ?? 0)) * (1 - o.eccentricity) - EARTH_KM
+    say('orbit', (h === null || h > 150) && low <= 150, `Its lowest point is ${low <= 0 ? 'inside the Earth' : `only ${Math.round(low)} km up`}. Make the orbit higher or less stretched.`)
+  }
+  if (o.type === 'state_vector') { const R = Math.hypot(...o.position_m) / 1000; say('orbit', R < EARTH_KM + 100, `That position is ${Math.round(R).toLocaleString('en-US')} km from the centre of the Earth, which is not in space. Check that it is in metres.`) }
+  say('power', sp.comms.enabled && p.some((l) => l.name === 'transmitter'), 'The name "transmitter" belongs to the radio. Rename that power user.')
+  say('pointing', a.plan.length === 2 && a.plan[0].when === a.plan[1].when, 'It turns to the same thing twice. Change or remove one.')
+  say('pointing', a.plan.some((r) => r.when === 'target_access') && !s.targets.length, 'It turns to targets, but there are none.')
+  say('pointing', a.plan.some((r) => r.when === 'ground_pass') && !s.ground_stations.length, 'It turns to ground stations, but there are none.')
+  say('sim', a.control === 'reaction_wheels' && sim.step_s > 1, 'Reaction wheels need a time step of 1 s or less.')
+  say('sim', sim.duration_hours * 3600 / sim.step_s > 3e6, 'That is too many time steps. Use a longer time step or a shorter flight.')
+  const m = sp.inertia_kg_m2, I = [0, 1, 2].map((i) => m[i][i]).sort((x, y) => x - y)
+  say('body', I[0] <= 0 || (m.every((r, i) => r.every((x, j) => i === j || x === 0)) && I[0] + I[1] < I[2] * (1 - 1e-6)), 'No real object turns like this. The two smaller numbers must add up to at least the largest.')
+  say('failures', s.failures.some((f) => f.end_hours !== null && f.end_hours < f.start_hours), 'One of these ends before it starts.')
+  say('sim', s.monte_carlo.dispersions.some((x) => (x.distribution === 'normal' ? x.sigma === null : x.low === null || x.high === null || x.low > x.high)), 'Something that varies between random runs is not filled in.')
+  say('sim', s.sweep.axes.length === 2 && s.sweep.axes[0].parameter === s.sweep.axes[1].parameter, 'The two settings to step through must be different.')
   if (s.spacecraft.attitude.mode === 'ground_station_tracking' && !s.ground_stations.length) out.push({ group: 'places', text: 'It follows a ground station, but there are none. Add a station.' })
   return out
 }

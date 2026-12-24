@@ -3,6 +3,7 @@ import { load } from 'js-yaml'
 import { dump } from 'js-yaml'
 import { upgradeScenario } from './model/scenario'
 import type { Job, Scenario } from './types'
+import settings from './model/settings.json' with { type: 'json' }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message) }
@@ -28,10 +29,15 @@ export async function findEngine(): Promise<boolean> {
   return false
 }
 
+/** "Mass: Input should be greater than 0" from where the engine found the problem. */
+function placed(x: { msg: string; loc?: (string | number)[] }): string {
+  const at = (x.loc ?? []).filter((k) => typeof k === 'string' && k !== 'body').join('.'), e = settings.find((s) => s.path.replace(/<(\w+)>/, '.$1').replace(/\[\]/g, '') === at)
+  return (e ? `${e.label}: ` : '') + x.msg.replace(/^Value error, /, '').replace(/^Input should be/, 'should be')
+}
 async function read<T>(r: Response): Promise<T> {
   if (r.ok) return (r.headers.get('content-type')?.includes('json') ? r.json() : r.text()) as Promise<T>
   const d = await r.json().catch(() => null)
-  throw new ApiError(r.status, Array.isArray(d?.detail) ? d.detail.map((x: { msg: string }) => x.msg).join('. ') : typeof d?.detail === 'string' ? d.detail : `The engine answered with error ${r.status}`)
+  throw new ApiError(r.status, Array.isArray(d?.detail) ? d.detail.map(placed).join('. ') : typeof d?.detail === 'string' ? d.detail : `The engine answered with error ${r.status}`)
 }
 export const get = async <T>(p: string) => read<T>(await fetch(BASE + p))
 export const post = async <T>(p: string, body: unknown) => read<T>(await fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))

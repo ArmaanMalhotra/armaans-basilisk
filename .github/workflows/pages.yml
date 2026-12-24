@@ -35,7 +35,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180  # five demos, each flown a few hundred times: about 30 min on 8 cores
     steps:
       - uses: actions/checkout@v4
 

@@ -13,9 +13,9 @@ export function Label({ children, eng, tip, htmlFor }: { children: ReactNode; en
 }
 
 const STEPS = 1000
-export interface QuantityProps { label: string; eng?: string; tip?: string; unit?: string; value: number; min: number; max: number; log?: boolean; step?: number; onChange: (v: number) => void; note?: ReactNode; show?: (v: number) => string; parse?: (t: string) => number }
+export interface QuantityProps { floor?: number; label: string; eng?: string; tip?: string; unit?: string; value: number; min: number; max: number; log?: boolean; step?: number; onChange: (v: number) => void; note?: ReactNode; show?: (v: number) => string; parse?: (t: string) => number }
 /** Slider with a number box. The slider covers the usual range; the box takes any number the design allows. */
-export function Quantity({ label, eng, tip, unit, value, min, max, log, step, onChange, note, show, parse }: QuantityProps) {
+export function Quantity({ floor = 0, label, eng, tip, unit, value, min, max, log, step, onChange, note, show, parse }: QuantityProps) {
   const id = useId(), [text, setText] = useState<string | null>(null), zero = log && min <= 0, lo = zero ? max / 1e5 : min
   const at = (v: number) => (log ? (v <= 0 ? 0 : Math.log(Math.max(v, lo) / lo) / Math.log(max / lo)) : (v - min) / (max - min)) * STEPS
   const from = (p: number) => {
@@ -25,7 +25,7 @@ export function Quantity({ label, eng, tip, unit, value, min, max, log, step, on
   }
   const tidy = (v: number) => Number(v.toPrecision(10))
   const shown = text ?? (parse && show ? show(value) : String(Number(value.toPrecision(5))))
-  const commit = (t: string) => { setText(t); const v = parse ? parse(t) : Number(t.replace(',', '.')); if (t.trim() && Number.isFinite(v) && v >= 0) onChange(v) }
+  const commit = (t: string) => { setText(t); const v = parse ? parse(t) : Number(t.replace(',', '.')); if (t.trim() && Number.isFinite(v) && v >= floor) onChange(v) }
   const pos = Math.max(0, Math.min(STEPS, at(value)))
   return (
     <div className="field quantity">

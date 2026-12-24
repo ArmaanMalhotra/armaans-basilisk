@@ -636,15 +636,16 @@ class Sim:
         self.order = [m for _, _, m in sorted(self.models, key=lambda x: (-x[0], x[1]))]
         for m in self.order:
             m.Reset(0)
+        self.next, self.TotalSim = 0, types.SimpleNamespace(CurrentNanos=0)
 
     def ConfigureStopTime(self, ns):
         self.stop = int(ns)
 
     def ExecuteSimulation(self):
         run = [m.UpdateState for m in self.order]
-        n = self.stop // self.step
-        for k in range(n + 1):
-            now = k * self.step
+        for k in range(self.next, self.stop // self.step + 1):  # carries on from where the last call stopped
+            self.next = k + 1
+            now = self.TotalSim.CurrentNanos = k * self.step
             for f in run:
                 f(now)
             if any(now % every == 0 and hit(self) for every, hit in self.events):
