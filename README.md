@@ -1,10 +1,18 @@
-# 🛰️ Armaan's Basilisk
+# Armaan’s Basilisk
 
-**A free, open-source, browser-based mission simulator for CubeSat teams and small satellite companies**, built on
-[Basilisk](https://hanspeterschaub.info/basilisk/), the astrodynamics framework from CU Boulder's AVS Lab and LASP.
+What happens to a satellite when a solar panel fails and a ground station goes offline? This mission simulator uses [Basilisk](https://hanspeterschaub.info/basilisk/) to model power, pointing, storage and ground contact over time.
 
-Fill in a form to describe your spacecraft and mission, with no code. Basilisk then simulates it, and you get
-answers you would otherwise buy from commercial tools such as STK or Sedaro:
+**[Explore a 48-hour mission](https://armaanmalhotra.github.io/armaans-basilisk/#/run/06_eo_6u_imaging_downlink)** · [Compare 100 runs](https://armaanmalhotra.github.io/armaans-basilisk/#/mc/mc_06_eo_6u_imaging_downlink) · [Validation results](https://armaanmalhotra.github.io/armaans-basilisk/#/validation)
+
+## Two faults to look for
+
+The [6U example](armaans_basilisk/examples/06_eo_6u_imaging_downlink.yaml) starts with Svalbard offline for six hours. At hour 12, one solar panel fails for twelve hours. Follow the battery and storage plots, then compare the same design across the Monte Carlo runs. The [parameter sweep](https://armaanmalhotra.github.io/armaans-basilisk/#/sweep/sweep_06_eo_6u_imaging_downlink) varies downlink rate and storage together.
+
+The browser demo uses precomputed simulations. Install the local engine below to run your own cases. This is an independent design study tool built on CU Boulder’s Basilisk framework. See the [model limits](#limitations) before interpreting results.
+
+## What it does
+
+It answers the questions a small satellite team meets before it buys hardware or signs contracts:
 
 * Will the battery survive eclipse season?
 * How much data gets down each day?
@@ -15,20 +23,13 @@ answers you would otherwise buy from commercial tools such as STK or Sedaro:
 * How many satellites give the revisit our customers want?
 * Will the licence pre-checks pass, and what do I send the launch provider?
 
-**Online demo (precomputed example results):** https://armaanmalhotra.github.io/armaans-basilisk/
-To run your own scenarios, install the engine locally (2 minutes, below). The same UI then runs live simulations.
-
----
-
-## What it does
-
 | Area | Capability |
 |---|---|
 | **Scenario builder** | Choose the orbit: sun-synchronous (from altitude + LTAN), Keplerian, a real satellite's TLE fetched from CelesTrak, or a separation state from your launch provider. Set mass and inertia (CubeSat presets) and the attitude mode (Sun, nadir, ground-station tracking, inertial, tumbling). Add solar panels, loads and payloads, battery, data storage and downlink, ground stations and imaging targets. Live validation and a quick budget update as you type. |
 | **Import from Satsheet** | Open a Satsheet project (`.satsheet.json`) to turn its mass, power modes, battery, link and data budgets into a scenario, with a list of what was copied, changed or assumed. |
 | **Turning to work** | Charge on the Sun (or stay nadir), turn the camera to a target or the antenna to a station when one is in reach, then turn back, within your turn rate and priorities. This is what trades power against images and data. |
 | **Link budget** | Data rate from range, elevation and antenna direction at every step: EIRP, G/T, losses, coding modes (DVB-S2 presets), required margin. Or use one fixed rate. |
-| **Design review** | One click runs your design through eight start dates, launch altitude and LTAN errors, end-of-life panels and battery, lost panels, a lost station and tumbling safe mode, each in the season and orbit that is worst for it. You get the limiting case and a report to print. |
+| **Design review** | One click runs your design through eight start dates, launch altitude and LTAN errors, end-of-life panels and battery, lost panels, a lost station and tumbling safe mode, each in the season and orbit that is worst for it. Safe mode must recover from 95 % of the 1,600 tumbles tried. You get the limiting case and a report to print. |
 | **Ground stations** | Which stations are worth paying for? Tries every set of your candidates against your orbit, pointing, link and data, and ranks them by cost at your quoted prices, with data delivered, data age and antenna minutes. The best set is then checked by a full simulation with turn time, transmitter power and the battery. |
 | **Constellation** | How many satellites in how many planes for a given revisit? Scores every layout on your targets, with their elevation and daylight limits. |
 | **Licensing pre-check** | Orbital lifetime against the FCC 5-year rule, launch-slip sensitivity, power flux density against the ITU masks, small-satellite (Part 25) criteria, and the input list for NASA DAS. A pre-check, not a filing. |
@@ -112,7 +113,7 @@ The numbers are illustrative placeholders, not any team's real data.
 * **Operations:** data-budget conservation, downlink only in usable passes, failure injection, load shedding, load switching.
 * **Tooling:** Monte Carlo reproducibility and CCSDS OEM round trip.
 
-## Limitations (read these)
+## Limitations
 
 * Not flight software and not flight-qualified. Use it for design-phase estimates, with margin.
 * The power model is first order: fixed conversion efficiencies, and no cell voltage, temperature or self-shadowing. Scenario files without a `power_losses` section have no losses, so their margins are optimistic. The design review covers end of life with two factors you choose.

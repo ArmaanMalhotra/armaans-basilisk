@@ -237,3 +237,9 @@ button.small { white-space: nowrap; }
   .section > header { flex-wrap: wrap; }
   .section > header > * { min-width: 0; max-width: 100%; }
 }
+.mission-tour {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px;
+  background: #112534; border-bottom: 1px solid var(--line); padding: 12px 20px;
+}
+.mission-tour .small { margin-top: 4px; color: #bacbdb; }
+.mission-tour a { font-weight: 600; }

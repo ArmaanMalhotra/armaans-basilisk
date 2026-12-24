@@ -1,12 +1,12 @@
 # Validation report
 
-Generated 2026-12-23T10:47:47.877033+00:00 with Basilisk 2.12.2, Armaan's Basilisk 0.1.0.
+Generated 2026-12-24T14:13:44.358018+00:00 with Basilisk 2.12.2, Armaan's Basilisk 0.1.0.
 
 **24 / 24 checks passed.**
 
 | Check | Result | Tolerance | Pass |
 |---|---|---|---|
-| **Scenario compiler reproduces Basilisk's scenarioPowerDemo**<br><sub>Hand-written copy of Basilisk's examples/scenarioPowerDemo.py vs the same mission written as a scenario file.</sub> | max |panel power diff| = 0.00e+00 W, |battery diff| = 0.00e+00 Wh, |position diff| = 0.00e+00 m over 5554 samples | power < 1e-3 W, battery < 1e-4 Wh, position < 1 mm | ✅ |
+| **Scenario compiler reproduces Basilisk's scenarioPowerDemo**<br><sub>Hand-written copy of Basilisk's examples/scenarioPowerDemo.py vs the same mission written as a scenario file.</sub> | max \|panel power diff\| = 0.00e+00 W, \|battery diff\| = 0.00e+00 Wh, \|position diff\| = 0.00e+00 m over 5554 samples | power < 1e-3 W, battery < 1e-4 Wh, position < 1 mm | ✅ |
 | **Two-body orbit vs analytic Kepler solution (24 h, e=0.1)**<br><sub>Point-mass gravity run compared with Kepler's equation solved analytically from the same initial state.</sub> | final position error 2.891e+00 m (RK4, 2 s step) | < 6.0 m (0.25 m per simulated hour) | ✅ |
 | **Two-body specific energy conserved**<br><sub>Specific orbital energy along the trajectory.</sub> | max relative energy drift 2.63e-09 | < 1e-8 | ✅ |
 | **J2 nodal regression vs analytic secular rate (i=60 deg)**<br><sub>10-day J2 run; node rate from orbit-averaged RAAN at start and end vs first-order secular theory.</sub> | simulated -3.47597 deg/day vs expected -3.46035 deg/day (0.45% difference) | < 2% | ✅ |
