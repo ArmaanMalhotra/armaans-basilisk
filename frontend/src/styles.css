@@ -247,3 +247,4 @@ textarea, input[type=datetime-local] { font: inherit; background: var(--lift); b
 .cards .openfile { border-style: dashed; justify-content: center; align-items: center; text-align: center; padding: 12px; }
 .refused { flex-basis: 100%; font-size: var(--s); color: var(--tight); } [aria-invalid=true] { color: var(--tight); }
 .lead { color: var(--dim); margin: 0 0 14px !important; }
+@media (max-width: 860px) { th.n { white-space: normal; } th, td { padding-right: 10px; } td:first-child { min-width: 96px; } }

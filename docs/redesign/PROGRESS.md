@@ -29,7 +29,7 @@ Read `SPEC.md` first, then this file.
 | Milestone 3 review: 12 findings fixed on Build. Engine: verdict, tested fix, random runs, what-if cases, compact flight data, demo builder | `3dfadca` |
 | Milestone 4: Three.js globe with the satellite, orbit, stations and data beam, tested against the old view | `495fe2d` |
 | Milestones 5 to 8: View's text, What if, seven detail sections, menus, install panel, old links, Advanced mode, browser tests for all of it | `514288b` |
-| Milestone 9, first half: 23 review findings fixed, a fifth of the text cut, phone layout | this commit |
+| Milestone 9, first half: 23 review findings fixed, a fifth of the text cut, phone layout | `155092a` |
 
 ## Blocked
 

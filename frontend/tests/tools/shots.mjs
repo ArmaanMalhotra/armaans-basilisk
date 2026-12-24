@@ -8,10 +8,10 @@ const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-we
 await Promise.all(Object.entries(sizes).filter(([k]) => !only || only.includes(k)).filter(([k]) => only || !k.endsWith('tall')).map(async ([k, [width, height]]) => {
   for (const j of jobs) {
     const [name, rest] = [j.slice(0, j.indexOf('=')), j.slice(j.indexOf('=') + 1)], [head, js] = rest.split('!!'), [hash, wait] = head.split('@')
-    const p = await (await b.newContext({ viewport: { width, height }, deviceScaleFactor: k.startsWith('phone') ? 2 : 1, hasTouch: k.startsWith('phone') })).newPage()
+    const p = await (await b.newContext({ viewport: { width, height }, deviceScaleFactor: k === 'phone' ? 2 : 1, hasTouch: k.startsWith('phone') })).newPage()
     p.on('pageerror', (e) => console.log('PAGE ERROR', name, k, e.message)); p.on('console', (m) => { if (m.type() === 'error') console.log('console', name, k, m.text()) })
     await p.goto(base + hash); await p.waitForTimeout(Number(wait ?? 2500))
-    if (k.endsWith('tall')) await p.addStyleTag({ content: '.hook { height: 720px !important }' })
+    if (k === 'tall') await p.addStyleTag({ content: '.hook { height: 720px !important }' })
     if (js) { await p.evaluate(js); await p.waitForTimeout(1500) }
     await p.screenshot({ path: `${out}/${name}-${k}.png` })
     await p.context().close()

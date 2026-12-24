@@ -63,7 +63,7 @@ function Field({ e, path, s, onChange }: { e: Setting; path: string; s: Scenario
     }
     case 'inertia': {
       const m = v as Vec3[], auto = inertiaIsAuto(s), cross = m.some((r, i) => r.some((x, j) => i !== j && x !== 0))
-      return row(<><Numbers value={[0, 1, 2].map((i) => m[i][i])} unit={e.unit} labels={['About front', 'About left', 'About top']} onChange={(x) => set(m.map((r, i) => r.map((y, j) => (i === j ? x[i] : y))))} />{auto && !cross ? <span className="value dim">Worked out</span> : <button type="button" className="link" onClick={() => onChange(autoInertia(s))}>Work it out</button>}</>, cross && 'Cross terms are kept.', true)
+      return row(<><Numbers value={[0, 1, 2].map((i) => m[i][i])} unit={e.unit} labels={['About front', 'About left', 'About top']} onChange={(x) => set(m.map((r, i) => r.map((y, j) => (i === j ? x[i] : y))))} />{auto && !cross ? <span className="value dim">From size and mass</span> : <button type="button" className="link" onClick={() => onChange(autoInertia(s))}>Work it out</button>}</>, cross && 'Cross terms are kept.', true)
     }
   }
   // ---- numbers
