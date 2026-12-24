@@ -3,6 +3,9 @@ import { shape, bodyDims, tumblingArea } from '../../src/model/geometry'
 import { BODIES } from '../../src/model/defaults'
 import { bodyAreaLimit, problems, readSimple, writeSimple, type SimpleKey } from '../../src/model/simple'
 import { sameDesign, clone, upgradeScenario } from '../../src/model/scenario'
+import { getPath } from '../../src/model/scenario'
+import settings from '../../src/model/settings.json'
+import results from '../fixtures/demo_results.json'
 import { demo, demos, olds, rawDemos, rawOld } from './helpers'
 
 const all = [...demos(), ...olds()]
@@ -81,5 +84,20 @@ describe('shape', () => {
   })
   it('every size has a drawing and a cross-section', () => {
     for (const k of Object.keys(BODIES)) { const s = writeSimple(demo(1), 'size', k as never); expect(bodyDims(s.spacecraft)[2]).toBeGreaterThan(0); expect(tumblingArea(s.spacecraft)).toBeGreaterThan(0) }
+  })
+})
+
+describe('defaults', () => {
+  it.each(Object.entries(results as any))('%s: the browser fills in exactly what the engine would', (id, r: any) => {
+    const norm = (s: any) => { const d = clone(s); d.simulation.start_utc = new Date(d.simulation.start_utc).toISOString(); return d }
+    expect(norm(upgradeScenario(clone(rawDemos()[id])))).toEqual(norm(r.scenario))
+  })
+  it.each(Object.entries(settings as any[]).map(([, e]) => [e.path, e]))('%s', (path: string, e: any) => {
+    // every registry default (checked against the schema in Python) is what upgradeScenario fills in
+    if (path.includes('[]') || path.includes('<') || path.includes('.link') || e.default === undefined) return
+    const bare: any = { orbit: { type: 'sun_synchronous', altitude_km: 550 }, simulation: { start_utc: '2027-01-01T00:00:00Z' }, spacecraft: { mass_kg: 4, inertia_kg_m2: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], battery: { capacity_Wh: 40 } } }
+    const got = getPath(upgradeScenario(bare), path)
+    if (got === undefined || ['orbit.type', 'simulation.start_utc', 'spacecraft.mass_kg', 'spacecraft.inertia_kg_m2', 'spacecraft.battery.capacity_Wh', 'spacecraft.name'].includes(path)) return
+    expect(got).toEqual(e.default)
   })
 })

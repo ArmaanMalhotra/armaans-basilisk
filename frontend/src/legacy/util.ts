@@ -161,7 +161,7 @@ export const DVB_S2: [number, number][] = [
   [0.490243, -2.35], [0.988858, 1.0], [1.487473, 4.03], [2.228124, 7.91], [2.966728, 10.21], [3.703295, 12.73],
 ]
 
-export { upgradeScenario } from './model/scenario'
+export { upgradeScenario } from '../model/scenario'
 
 export const DISPERSION_INFO: Record<DispersionParam, string> = {
   'battery.initial_soc': 'Battery charge at the start (0–1).',

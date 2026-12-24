@@ -58,7 +58,8 @@ export function wingFlags(sp: Spacecraft): boolean[] {
 /** root = middle of the hinge, dir = the way it folds out, across = along the hinge. */
 export interface Wing { panel: number; name: string; root: Vec3; dir: Vec3; normal: Vec3; across: Vec3; width: number; length: number; segments: number }
 export interface Patch { panel: number; name: string; normal: Vec3; up: Vec3; centre: Vec3; width: number; height: number }
-export interface PayloadPart { load: number; name: string; type: PayloadType; side: Vec3; centre: Vec3; size: number }
+/** long and short = the room it has on its side, along = direction of the longer edge. size = the smaller of the two. */
+export interface PayloadPart { load: number; name: string; type: PayloadType; side: Vec3; centre: Vec3; size: number; long: number; short: number; along: Vec3 }
 export interface AntennaPart { band: Band; side: Vec3; centre: Vec3; beam_deg: number; size: number }
 export interface Shape { dims: Vec3; wings: Wing[]; patches: Patch[]; payloads: PayloadPart[]; antenna: AntennaPart | null; battery: Vec3; radius: number }
 
@@ -103,7 +104,7 @@ export function shape(s: Pick<Scenario, 'spacecraft'>): Shape {
     ids.forEach((id, j) => {
       const p = sp.solar_panels[id], [ax, sg] = spots[j % spots.length], hinge = ax === a ? b : a
       const share = p.area_m2 / Math.ceil((ids.length - (j % spots.length)) / spots.length), row = Math.floor(j / spots.length)
-      const width = d[hinge], length = share / width
+      const width = d[hinge] * (Math.max(...d) > 0.5 ? 1.6 : 1), length = share / width  // larger satellites carry panels wider than the body edge
       const root = add(axisVec(ax, sg * (d[ax] / 2 + d[ax] * 0.06 + row * length)), axisVec(n, sgn * (d[n] / 2 - 0.02 * d[n])))
       wings.push({ panel: id, name: p.name, root, dir: axisVec(ax, sg), normal: unit(p.normal_body), across: axisVec(hinge, 1), width, length, segments: Math.max(1, Math.round(length / width)) })
     })
@@ -117,29 +118,26 @@ export function shape(s: Pick<Scenario, 'spacecraft'>): Shape {
     used[key] = off + 1
     patches.push({ panel: i, name: p.name, normal: axisVec(k, sg), up: axisVec(v, 1), centre: add(axisVec(k, sg * (d[k] / 2 + 0.002 * (1 + off))), [0, 0, 0]), width: d[u] * f * 0.98, height: d[v] * f * 0.98 })
   })
-  // ---- payloads and antenna: sharing a side, they sit next to each other
-  const payloads: PayloadPart[] = []
-  const onSide = (v: Vec3) => sp.loads.filter((l) => isPayload(l) && same(axisVec(...side(payloadSide(sp, l))), axisVec(...side(v)))).length
+  // ---- payloads and antenna: sharing a side, they sit next to each other. A radar panel takes most of the room.
   const antennaSide = sp.comms.enabled ? axisVec(...side(antennaAxis(sp))) : null
-  const place = (v: Vec3, slot: number, slots: number): { centre: Vec3; size: number } => {
-    const [k, sg] = side(v), u = (k + 1) % 3, w = (k + 2) % 3, long = d[u] >= d[w] ? u : w, short = long === u ? w : u
-    const room = d[long] / slots
-    return { centre: add(axisVec(k, sg * d[k] / 2), axisVec(long, (slot - (slots - 1) / 2) * room)), size: Math.min(room, d[short]) * 0.8 }
+  const mounted = sp.loads.flatMap((l, i) => (l.payload_type ? [{ i, type: l.payload_type as PayloadType, v: axisVec(...side(payloadSide(sp, l))) }] : []))
+  const place = (v: Vec3, me: number) => {  // me = position in the row; the antenna comes last
+    const row = mounted.filter((m) => same(m.v, v)).map((m) => (m.type === 'radar' ? 3 : 1))
+    if (antennaSide && same(antennaSide, v)) row.push(1)
+    const [k, sg] = side(v), u = (k + 1) % 3, w = (k + 2) % 3, [L, W] = d[u] >= d[w] * 0.999 ? [u, w] : [w, u]
+    const total = row.reduce((a, b) => a + b, 0), before = row.slice(0, me).reduce((a, b) => a + b, 0), room = d[L] * row[me] / total
+    return { centre: add(axisVec(k, sg * d[k] / 2), axisVec(L, -d[L] / 2 + d[L] * before / total + room / 2)), size: Math.min(room, d[W]) * 0.8, long: room * 0.94, short: d[W] * 0.94, along: axisVec(L, 1) }
   }
-  const seen: Record<string, number> = {}
-  sp.loads.forEach((l, i) => {
-    if (!l.payload_type) return
-    const v = axisVec(...side(payloadSide(sp, l))), slots = onSide(v) + (antennaSide && same(antennaSide, v) ? 1 : 0), key = v.join()
-    payloads.push({ load: i, name: l.name, type: l.payload_type, side: v, ...place(v, seen[key] ?? 0, slots) })
-    seen[key] = (seen[key] ?? 0) + 1
-  })
-  const antenna = antennaSide ? { band: bandOf(sp), side: antennaSide, beam_deg: beamWidth(sp), ...place(antennaSide, onSide(antennaSide), onSide(antennaSide) + 1) } : null
+  const payloads: PayloadPart[] = mounted.map((m) => ({ load: m.i, name: sp.loads[m.i].name, type: m.type, side: m.v, ...place(m.v, mounted.filter((q) => same(q.v, m.v)).indexOf(m)) }))
+  const spot = antennaSide && place(antennaSide, mounted.filter((m) => same(m.v, antennaSide)).length)
+  const antenna = antennaSide && spot ? { band: bandOf(sp), side: antennaSide, beam_deg: beamWidth(sp), centre: spot.centre, size: spot.size } : null
   // ---- battery: a block with the right volume, at most 60% of the body
   const vol = Math.min(sp.battery.capacity_Wh / BATTERY_WH_PER_L / 1000, 0.6 * d[0] * d[1] * d[2])
   const w = Math.min(d[0], d[1]) * 0.8, base = Math.min(w * w, d[0] * d[1] * 0.64)
   const tall = vol / base > 0.8 * d[2] ? (0.8 * d[2]) : vol / base
   const grow = vol / base > 0.8 * d[2] ? Math.min(1.2, Math.sqrt(vol / (base * 0.8 * d[2]))) : 1
   const battery: Vec3 = [Math.min(d[0] * 0.95, w * grow), Math.min(d[1] * 0.95, w * grow), tall]
-  const reach = Math.max(len(d) / 2, ...wings.map((x) => len(add(x.root, mul(x.dir, x.length)))))
+  const rods = antenna?.band === 'uhf' ? len(antenna.centre) + Math.max(0.17, d[0] * 0.45) * 0.75 : 0
+  const reach = Math.max(len(d) / 2, rods, ...wings.map((x) => len(add(x.root, mul(x.dir, x.length)))))
   return { dims: d, wings, patches, payloads, antenna, battery, radius: reach }
 }

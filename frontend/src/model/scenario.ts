@@ -1,5 +1,6 @@
 // Opening designs: fill in settings that did not exist when a file was saved.
 import type { RfLink, Scenario } from '../types'
+import settings from './settings.json'
 
 /** Same values as RfLink in armaans_basilisk/schema.py. */
 export const DEFAULT_LINK: RfLink = {
@@ -11,44 +12,33 @@ export const DEFAULT_LINK: RfLink = {
 
 export const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x))
 
-/** Fill in every setting the schema has a default for. Missing values get the schema's default, so a file means the same as before. */
+interface Entry { path: string; default?: unknown }
+/** Lists a file may leave out, with what the engine puts there. Everything else comes from the registry, which is checked against the schema. */
+const LISTS: Record<string, unknown[]> = {
+  'spacecraft.solar_panels': [{ name: 'panel', area_m2: 0.06 }], 'spacecraft.loads': [{ name: 'bus', power_W: 2 }], 'spacecraft.attitude.plan': [],
+  ground_stations: [], targets: [], failures: [], 'monte_carlo.dispersions': [], 'sweep.axes': [],
+}
+/** Fill in every setting a file leaves out with the engine's own default, so the file means the same as before. */
 export function upgradeScenario(input: unknown): Scenario {
   const s = input as any
-  s.schema_version ??= '1.0.0'
-  s.name ??= 'Untitled scenario'
-  s.description ??= ''
-  s.simulation = { duration_hours: 24, step_s: 10, output_step_s: null, ...s.simulation }
-  s.environment = { gravity: 'j2', gravity_degree: 10, sun_gravity: false, moon_gravity: false, drag: false, drag_coefficient: 2.2, drag_area_m2: 0.03, ...s.environment }
-  s.ground_stations ??= []
-  s.targets ??= []
-  s.failures ??= []
-  s.sweep ??= { axes: [] }
-  s.monte_carlo = { runs: 100, seed: 42, dispersions: [], ...s.monte_carlo }
-  s.mission = { primary_mission_years: 2, collision_avoidance: false, propulsive_disposal: false, smallest_dimension_cm: 10,
-    satellites_in_application: 1, disposal_drag_area_m2: null, ...s.mission }
-  const o = s.orbit
-  if (o.type === 'keplerian') s.orbit = { altitude_km: null, semi_major_axis_km: null, eccentricity: 0, inclination_deg: 97.6, raan_deg: 0, arg_perigee_deg: 0, true_anomaly_deg: 0, ...o }
-  if (o.type === 'sun_synchronous') s.orbit = { ltan_hours: 10.5, true_anomaly_deg: 0, ...o }
-  if (o.type === 'tle') s.orbit = { name: null, ...o }
-  const sp = s.spacecraft
-  sp.form_factor ??= '3U'
-  sp.dimensions_m ??= null
-  sp.power_losses = { array_to_bus: 1, battery_charge: 1, battery_discharge: 1, ...sp.power_losses }
-  sp.panels_at_end_of_life ??= false
-  sp.battery = { initial_soc: 0.8, min_soc_alarm: 0.3, ...sp.battery }
-  sp.attitude = { mode: 'sun_pointing', plan: [], slew_rate_deg_s: 1, pointing_axis_body: [0, 0, 1], secondary_axis_body: [1, 0, 0], inertial_mrp: [0, 0, 0], target_station: null,
-    tumble_rate_deg_s: [1, 1, 1], tumble_start_mrp: [0.1, 0.2, -0.1], control: 'ideal', wheel_max_torque_Nm: 0.002, wheel_max_momentum_Nms: 0.03, wheel_power_W: 0.5,
-    control_gain_K: 0.004, control_gain_P: 0.05, ...sp.attitude }
-  sp.comms = { enabled: false, downlink_rate_kbps: 9.6, transmitter_power_W: 4, storage_capacity_MB: 1000, initial_storage_MB: 0,
-    housekeeping_kbps: 0.5, min_soc: 0, stations: null, acquisition_s: 0, link: null, band: null, antenna_side_body: null, ...sp.comms }
-  if (sp.comms.link) sp.comms.link = { ...DEFAULT_LINK, ...sp.comms.link }
-  for (const p of sp.solar_panels ??= []) p.mount ??= 'auto'
-  for (const l of sp.loads ??= []) { l.when ??= 'always'; l.min_soc ??= 0; l.data_rate_kbps ??= 0; l.payload_type ??= null; l.mounted_on_body ??= null }
-  for (const r of sp.attitude.plan) { r.axis_body ??= [0, 0, 1]; r.tolerance_deg ??= 5 }
-  for (const g of s.ground_stations) { g.alt_m ??= 0; g.min_elevation_deg ??= 10; g.g_over_t_dBK ??= null }
-  for (const g of s.targets) { g.alt_m ??= 0; g.min_elevation_deg ??= 30; g.min_sun_elevation_deg ??= null }
-  for (const f of s.failures) { f.target ??= null; f.start_hours ??= 0; f.end_hours ??= null; f.fraction ??= 1 }
-  for (const d of s.monte_carlo.dispersions) { d.distribution ??= 'normal'; for (const k of ['mean', 'sigma', 'low', 'high']) d[k] ??= null }
+  s.orbit ??= { type: 'keplerian' }
+  if (s.orbit.type === 'keplerian' && s.orbit.semi_major_axis_km && s.orbit.altitude_km === undefined) s.orbit.altitude_km = null
+  const parent = (path: string[]) => path.reduce((o, k) => (o[k] ??= {}), s)
+  for (const [path, value] of Object.entries(LISTS)) { const k = path.split('.'), last = k.pop()!; parent(k)[last] ??= clone(value) }
+  for (const e of settings as Entry[]) {
+    if (e.default === undefined) continue
+    let where: any[] = [s]
+    const parts = e.path.split('.'), last = parts.pop()!
+    for (const p of parts) {
+      const list = p.endsWith('[]'), [, name, type] = p.match(/^(\w+)(?:<(\w+)>)?/)!
+      where = where.flatMap((o) => {
+        if (name === 'link' && !o.link) return []
+        const next = (o[name] ??= {})
+        return type && next.type !== type ? [] : list ? next : [next]
+      })
+    }
+    for (const o of where) if (o[last] === undefined) o[last] = clone(e.default)
+  }
   return s as Scenario
 }
 

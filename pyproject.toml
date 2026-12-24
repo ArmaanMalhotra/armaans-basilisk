@@ -29,7 +29,7 @@ armaans-basilisk = "armaans_basilisk.cli:main"
 include = ["armaans_basilisk*"]
 
 [tool.setuptools.package-data]
-armaans_basilisk = ["examples/*.yaml", "static/**/*", "validation_report.json"]
+armaans_basilisk = ["examples/*.yaml", "demos/*.yaml", "static/**/*", "validation_report.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
