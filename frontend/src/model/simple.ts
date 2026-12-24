@@ -3,6 +3,7 @@
 // Writing: changes only what that input stands for, plus settings that were still at their worked-out value.
 import type { Attitude, Band, FormFactor, GroundStation, KeplerianOrbit, Load, LoadWhen, PayloadType, Scenario, SolarPanel, Target, Vec3 } from '../types'
 import { BODIES, CELLS, HOUSEKEEPING_KBPS, ORBITS, PAYLOADS, RADIOS, STORAGE_MB, TURN_TOLERANCE_DEG, isLarge, type Cell, type OrbitChoice } from './defaults'
+import { outOfRange } from './limits'
 import { axisVec, blockInertia, bodyDims, faceArea, isPayload, payloadSide, same, side, tumblingArea, wingFlags } from './geometry'
 
 export type Layout = 'body' | 'two' | 'four'
@@ -239,20 +240,20 @@ export function writeSimple<K extends SimpleKey>(s: Scenario, key: K, value: Sim
 const EARTH_KM = 6378.137
 /** What is wrong with the two lines of a TLE, if anything. */
 export function tleProblem(a: string, b: string): string | null {
-  if (!a.trim() || !b.trim()) return 'Paste the two lines that describe the satellite.'
+  if (!a.trim() || !b.trim()) return 'Paste both lines.'
   for (const [l, n] of [[a.trim(), 1], [b.trim(), 2]] as const) {
     if (l[0] !== String(n) || l.length !== 69) return `Line ${n} should start with ${n} and have 69 characters. It has ${l.length}.`
-    if ([...l.slice(0, 68)].reduce((t, c) => t + (c === '-' ? 1 : c >= '0' && c <= '9' ? Number(c) : 0), 0) % 10 !== Number(l[68])) return `Line ${n} has a typing error: its check digit does not match.`
+    if ([...l.slice(0, 68)].reduce((t, c) => t + (c === '-' ? 1 : c >= '0' && c <= '9' ? Number(c) : 0), 0) % 10 !== Number(l[68])) return `Line ${n} has a typing error (check digit).`
   }
   return a.trim().slice(2, 7) === b.trim().slice(2, 7) ? null : 'The two lines are about different satellites.'
 }
 /** Things that stop a design from flying, in plain words. */
 export function problems(s: Scenario): { group: string; text: string }[] {
-  const out: { group: string; text: string }[] = [], p = s.spacecraft.loads
-  if (p.some((l) => l.when === 'target_access') && !s.targets.length) out.push({ group: 'places', text: 'Something runs over targets, but there are none. Add a target.' })
+  const out = outOfRange(s), p = s.spacecraft.loads
+  if (p.some((l) => l.when === 'target_access') && !s.targets.length) out.push({ group: 'places', text: 'Something runs over targets. Add one.' })
   const o = s.orbit, h = o.type === 'sun_synchronous' || o.type === 'keplerian' ? o.altitude_km : null
-  if (o.type === 'sun_synchronous' && o.altitude_km >= SUN_SYNC_TOP_KM) out.push({ group: 'orbit', text: `An orbit that passes over at the same time each day cannot be higher than about ${SUN_SYNC_TOP_KM.toLocaleString('en-US')} km. Choose a lower altitude or another type.` })
-  if (h !== null && h <= 150) out.push({ group: 'orbit', text: 'Below 150 km the air is too thick to stay in orbit. Choose a higher altitude.' })
+  if (o.type === 'sun_synchronous' && o.altitude_km >= SUN_SYNC_TOP_KM) out.push({ group: 'orbit', text: `This orbit type only works below about ${SUN_SYNC_TOP_KM.toLocaleString('en-US')} km.` })
+  if (h !== null && !(h > 150)) out.push({ group: 'orbit', text: 'Below 150 km the air is too thick to stay in orbit.' })
   const dup = (names: string[]) => names.find((n, i) => names.indexOf(n) !== i)
   const d1 = dup(p.map((l) => l.name)), d2 = dup([...s.ground_stations, ...s.targets].map((g) => g.name)), d3 = dup(s.spacecraft.solar_panels.map((x) => x.name))
   if (d1) out.push({ group: 'power', text: `Two power users are called "${d1}". Rename one.` })
@@ -266,19 +267,19 @@ export function problems(s: Scenario): { group: string; text: string }[] {
     const low = (o.semi_major_axis_km ?? EARTH_KM + (h ?? 0)) * (1 - o.eccentricity) - EARTH_KM
     say('orbit', (h === null || h > 150) && low <= 150, `Its lowest point is ${low <= 0 ? 'inside the Earth' : `only ${Math.round(low)} km up`}. Make the orbit higher or less stretched.`)
   }
-  if (o.type === 'state_vector') { const R = Math.hypot(...o.position_m) / 1000; say('orbit', R < EARTH_KM + 100, `That position is ${Math.round(R).toLocaleString('en-US')} km from the centre of the Earth, which is not in space. Check that it is in metres.`) }
-  say('power', sp.comms.enabled && p.some((l) => l.name === 'transmitter'), 'The name "transmitter" belongs to the radio. Rename that power user.')
-  say('pointing', a.plan.length === 2 && a.plan[0].when === a.plan[1].when, 'It turns to the same thing twice. Change or remove one.')
-  say('pointing', a.plan.some((r) => r.when === 'target_access') && !s.targets.length, 'It turns to targets, but there are none.')
-  say('pointing', a.plan.some((r) => r.when === 'ground_pass') && !s.ground_stations.length, 'It turns to ground stations, but there are none.')
+  if (o.type === 'state_vector') { const R = Math.hypot(...o.position_m) / 1000; say('orbit', R < EARTH_KM + 100, `That position is ${Math.round(R).toLocaleString('en-US')} km from the centre of the Earth, which is not in space. Is it in metres?`) }
+  say('power', sp.comms.enabled && p.some((l) => l.name === 'transmitter'), 'The name "transmitter" belongs to the radio.')
+  say('pointing', a.plan.length === 2 && a.plan[0].when === a.plan[1].when, 'It turns to the same thing twice.')
+  say('pointing', a.plan.some((r) => r.when === 'target_access') && !s.targets.length, 'It turns to targets. Add one.')
+  say('pointing', a.plan.some((r) => r.when === 'ground_pass') && !s.ground_stations.length, 'It turns to ground stations. Add one.')
   say('sim', a.control === 'reaction_wheels' && sim.step_s > 1, 'Reaction wheels need a time step of 1 s or less.')
-  say('sim', sim.duration_hours * 3600 / sim.step_s > 3e6, 'That is too many time steps. Use a longer time step or a shorter flight.')
+  say('sim', sim.duration_hours * 3600 / sim.step_s > 3e6, 'Too many time steps. Fly shorter, or use longer steps.')
   const m = sp.inertia_kg_m2, I = [0, 1, 2].map((i) => m[i][i]).sort((x, y) => x - y)
-  say('body', I[0] <= 0 || (m.every((r, i) => r.every((x, j) => i === j || x === 0)) && I[0] + I[1] < I[2] * (1 - 1e-6)), 'No real object turns like this. The two smaller numbers must add up to at least the largest.')
+  say('body', I[0] <= 0 || (m.every((r, i) => r.every((x, j) => i === j || x === 0)) && I[0] + I[1] < I[2] * (1 - 1e-6)), 'No real object turns like this. The two smaller numbers must add up to the largest or more.')
   say('failures', s.failures.some((f) => f.end_hours !== null && f.end_hours < f.start_hours), 'One of these ends before it starts.')
-  say('sim', s.monte_carlo.dispersions.some((x) => (x.distribution === 'normal' ? x.sigma === null : x.low === null || x.high === null || x.low > x.high)), 'Something that varies between random runs is not filled in.')
+  say('sim', s.monte_carlo.dispersions.some((x) => (x.distribution === 'normal' ? !Number.isFinite(x.sigma) : !Number.isFinite(x.low) || !Number.isFinite(x.high) || x.low! > x.high!)), 'A random run setting is not filled in.')
   say('sim', s.sweep.axes.length === 2 && s.sweep.axes[0].parameter === s.sweep.axes[1].parameter, 'The two settings to step through must be different.')
-  if (s.spacecraft.attitude.mode === 'ground_station_tracking' && !s.ground_stations.length) out.push({ group: 'places', text: 'It follows a ground station, but there are none. Add a station.' })
+  if (s.spacecraft.attitude.mode === 'ground_station_tracking' && !s.ground_stations.length) out.push({ group: 'places', text: 'It follows a ground station. Add one.' })
   return out
 }
 export { STORAGE_MB }

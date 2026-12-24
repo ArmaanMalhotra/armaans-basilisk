@@ -55,25 +55,25 @@ const deg = (g: { lat_deg: number; lon_deg: number }) => `${sig(Math.abs(g.lat_d
 const usual = (s: Scenario): Dispersion => { const p = PARAMS.find(([k]) => !s.monte_carlo.dispersions.some((d) => d.parameter === k) && fits(s, k))?.[0] ?? PARAMS[0][0]; return spread(s, p) }
 
 export const LISTS: Record<string, ListSpec[]> = {
-  panels: [{ path: 'spacecraft.solar_panels', add: 'Add a panel', none: 'No panels. It runs on its battery only.', name: (p) => p.name, what: (p) => `${sig(p.area_m2)} m², faces ${low(sideName(p.normal_body))}`,
+  panels: [{ path: 'spacecraft.solar_panels', add: 'Add a panel', none: 'No panels.', name: (p) => p.name, what: (p) => `${sig(p.area_m2)} m², faces ${low(sideName(p.normal_body))}`,
     make: (s) => ({ ...(s.spacecraft.solar_panels.at(-1) ?? { ...makePanels(s, 'two', 2 * BODIES['1U'].area[0], CELLS.high.efficiency)[0] }), name: free('panel', names(s.spacecraft.solar_panels)) }) }],
   pointing: [{ path: 'spacecraft.attitude.plan', add: 'Add a turn', max: 2, none: 'It never turns away.', name: (r) => option('spacecraft.attitude.plan[].when', r.when), what: (r) => `Aims its ${low(sideName(r.axis_body))} side, within ${sig(r.tolerance_deg)}°`,
     make: (s) => { const when = s.spacecraft.attitude.plan.some((r) => r.when === 'ground_pass') ? 'target_access' : 'ground_pass', p = mainPayload(s); return { when, axis_body: p ? payloadSide(s.spacecraft, p) : [0, 0, -1], tolerance_deg: TURN_TOLERANCE_DEG[when] } } }],
-  power: [{ path: 'spacecraft.loads', add: 'Add a power user', has: (l) => !isPayload(l), none: 'Nothing uses power all the time.', name: (l) => l.name, what: (l) => `${fmtPower(l.power_W)}, ${low(option('spacecraft.loads[].when', l.when))}`,
+  power: [{ path: 'spacecraft.loads', add: 'Add a power user', has: (l) => !isPayload(l), none: 'Nothing yet.', name: (l) => l.name, what: (l) => `${fmtPower(l.power_W)}, ${low(option('spacecraft.loads[].when', l.when))}`,
     make: (s) => ({ name: free('equipment', names(s.spacecraft.loads)), power_W: 1, when: 'always', min_soc: 0, data_rate_kbps: 0, payload_type: null, mounted_on_body: null }) }],
   payload: [{ path: 'spacecraft.loads', add: 'Add a payload', has: isPayload, none: 'No payload.', name: (l) => l.name, what: (l) => `${option('spacecraft.loads[].payload_type', l.payload_type)}, ${fmtPower(l.power_W)}${l.data_rate_kbps ? `, ${fmtRate(l.data_rate_kbps)}` : ''}`,
     make: (s): Load => ({ name: free('sensor', names(s.spacecraft.loads)), power_W: PAYLOADS.sensor.power[0], data_rate_kbps: PAYLOADS.sensor.kbps[0], when: 'always', min_soc: 0, payload_type: 'sensor', mounted_on_body: [0, 0, -1] }) }],
   radio: [{ path: 'spacecraft.comms.link.modes', add: 'Add a speed', name: (m) => fmtRate(m.rate_kbps), what: (m) => `Needs ${sig(m.required_ebn0_dB)} dB`, make: (s) => ({ ...(s.spacecraft.comms.link?.modes.at(-1) ?? DEFAULT_LINK.modes[0]) }) }],
   places: [{ path: 'ground_stations', add: null, name: (g) => g.name, what: deg, make: () => null }, { path: 'targets', add: null, name: (g) => g.name, what: deg, make: () => null }],
-  failures: [{ path: 'failures', add: 'Add something that goes wrong', none: 'Nothing goes wrong. Add a failure here, then see what it does in View.', name: (f) => option('failures[].type', f.type), what: (f, s) => `${f.target ?? (itemApplies('failures', 'target', f) && failureTargets(s, f).length > 1 ? 'All of them' : '')}${f.target || (itemApplies('failures', 'target', f) && failureTargets(s, f).length > 1) ? ', ' : ''}from ${sig(f.start_hours)} h${f.end_hours === null ? '' : ` to ${sig(f.end_hours)} h`}`.replace(/^f/, 'F'),
+  failures: [{ path: 'failures', add: 'Add a failure', none: 'Nothing goes wrong.', name: (f) => option('failures[].type', f.type), what: (f, s) => `${f.target ?? (itemApplies('failures', 'target', f) && failureTargets(s, f).length > 1 ? 'All of them' : '')}${f.target || (itemApplies('failures', 'target', f) && failureTargets(s, f).length > 1) ? ', ' : ''}from ${sig(f.start_hours)} h${f.end_hours === null ? '' : ` to ${sig(f.end_hours)} h`}`.replace(/^f/, 'F'),
     make: (s): Failure => ({ type: s.spacecraft.solar_panels.length ? 'panel_failure' : 'battery_capacity_loss', target: s.spacecraft.solar_panels[0]?.name ?? null, start_hours: 0, end_hours: null, fraction: 0.3 }) }],
-  sim: [{ path: 'monte_carlo.dispersions', add: 'Add something that varies', none: 'Usual build and launch errors are used.', name: (d) => PARAMS.find(([k]) => k === d.parameter)?.[1] ?? d.parameter, what: (d) => (d.distribution === 'normal' ? `Typical error ${d.sigma === null ? 'not set' : sig(d.sigma)}` : `From ${d.low ?? '?'} to ${d.high ?? '?'}`), make: usual },
-    { path: 'sweep.axes', add: 'Add a setting to step through', max: 2, name: (a) => PARAMS.find(([k]) => k === a.parameter)?.[1] ?? a.parameter, what: (a) => a.values.map((x: number) => sig(x)).join(', '),
+  sim: [{ path: 'monte_carlo.dispersions', add: 'Add one', none: 'Usual errors are used.', name: (d) => PARAMS.find(([k]) => k === d.parameter)?.[1] ?? d.parameter, what: (d) => (d.distribution === 'normal' ? `Typical error ${d.sigma === null ? 'not set' : sig(d.sigma)}` : `From ${d.low ?? '?'} to ${d.high ?? '?'}`), make: usual },
+    { path: 'sweep.axes', add: 'Add a setting', max: 2, name: (a) => PARAMS.find(([k]) => k === a.parameter)?.[1] ?? a.parameter, what: (a) => a.values.map((x: number) => sig(x)).join(', '),
       make: (s) => { const p = PARAMS.find(([k]) => !s.sweep.axes.some((a) => a.parameter === k) && fits(s, k))![0], v = nominal(s, p), x = spread(s, p), k = x.sigma === null ? 0 : 2 * x.sigma; return { parameter: p, values: [...new Set([x.low ?? v - k, v, x.high ?? v + k].map((y) => Number(y.toPrecision(4))))] } } }],
 }
 export const LIST_TITLES: Record<string, string> = {
   'spacecraft.loads': 'What uses power', 'spacecraft.attitude.plan': 'Turns to', 'spacecraft.comms.link.modes': 'Speeds it can use', ground_stations: 'Ground stations', targets: 'Targets',
-  'monte_carlo.dispersions': 'What varies between random runs', 'sweep.axes': 'Step through values',
+  'monte_carlo.dispersions': 'What varies', 'sweep.axes': 'Step through values',
 }
 
 // ------------------------------------------------------------------ random runs
@@ -144,7 +144,7 @@ export function summary(id: string, s: Scenario): string {
   const sp = s.spacecraft, o = s.orbit, c = sp.comms, a = sp.attitude, join = (xs: (string | false | null | undefined)[]) => { const t = xs.filter(Boolean).join(', '); return t[0].toUpperCase() + t.slice(1) }
   switch (id) {
     case 'orbit':
-      if (o.type === 'tle') return o.name ? `Copied from ${o.name}` : 'Copied from a real satellite'
+      if (o.type === 'tle') return o.name ? `Copied from ${o.name}` : 'Copied from a satellite'
       if (o.type === 'state_vector') return 'From a position and a speed'
       return o.type === 'sun_synchronous' ? `${sig(o.altitude_km)} km, passes over at ${clock(o.ltan_hours)} each day` : join([o.semi_major_axis_km ? `${sig(o.semi_major_axis_km, 5)} km from the Earth's centre` : `${sig(o.altitude_km ?? 0)} km`, `${sig(o.inclination_deg)}° to the equator`, o.eccentricity > 0.002 && 'stretched'])
     case 'body': return join([sp.form_factor === 'custom' ? 'custom size' : BODIES[sp.form_factor].label, `${sig(sp.mass_kg)} kg`, bodyDims(sp).map((x) => (Math.max(...bodyDims(sp)) >= 1 ? sig(x) : sig(x * 100))).join(' × ') + (Math.max(...bodyDims(sp)) >= 1 ? ' m' : ' cm')])

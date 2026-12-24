@@ -68,3 +68,13 @@ test('data is only drawn while the engine says it is sent', async ({ page }) => 
   })
   expect(wrong).toEqual([])
 })
+
+test('a dropped graphics context never shows a white box, and the globe comes back', async ({ page }) => {
+  await open(page, '1_earth_imager')
+  const c = page.locator('.globe canvas').first()
+  await expect(c).toBeVisible()
+  await c.evaluate((el: HTMLCanvasElement) => { const x = (el.getContext('webgl2') as WebGL2RenderingContext).getExtension('WEBGL_lose_context')!; (window as any).__lost = x; x.loseContext() })
+  await expect(c).toBeHidden()
+  await page.evaluate(() => (window as any).__lost.restoreContext())
+  await expect(c).toBeVisible()
+})

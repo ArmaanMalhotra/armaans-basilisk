@@ -524,6 +524,10 @@ def summarize(sc: Scenario, t, S, passes, eclipses, meta) -> dict:
     unserved = S.get("unserved_W", np.zeros_like(gen))
     need = con + unserved
     need_lost = np.where(unserved > 0, loss_W(gen, need, sc.spacecraft.power_losses), lost)
+    # Once the battery is full the surplus has nowhere to go: it is unused, and nothing is lost in storing it.
+    bus = sc.spacecraft.power_losses.array_to_bus * gen - con
+    unused = np.where((soc > 0.9999) & (bus > 0), bus, 0.0)
+    real_lost = np.where(unused > 0, gen - con - bus, lost)
     # whole orbits only, for orbit-average numbers
     n_orb = max(1, int(dur // period))
     sel = t <= t[0] + n_orb * period if dur >= period else np.ones_like(t, bool)
@@ -569,6 +573,9 @@ def summarize(sc: Scenario, t, S, passes, eclipses, meta) -> dict:
         "orbit_avg_margin_W": round(float(np.mean(gen[sel] - need[sel] - need_lost[sel])), 3),
         "orbit_avg_unserved_W": round(float(np.mean(unserved[sel])), 3),
         "orbit_avg_losses_W": round(float(np.mean(lost[sel])), 3),
+        "orbit_avg_delivered_W": round(float(np.mean(gen[sel] - need_lost[sel])), 3),  # what is left for the loads: margin = delivered - needed
+        "orbit_avg_losses_taken_W": round(float(np.mean(real_lost[sel])), 3),  # without the storing losses of a full battery
+        "orbit_avg_unused_W": round(float(np.mean(unused[sel])), 3),
         "peak_generated_W": round(float(gen.max()), 3),
         "energy_generated_Wh": round(float(np.trapezoid(gen, t)) / 3600, 3),
         "energy_consumed_Wh": round(float(np.trapezoid(con, t)) / 3600, 3),
@@ -650,9 +657,9 @@ def summarize(sc: Scenario, t, S, passes, eclipses, meta) -> dict:
             if gen_mb + sc.spacecraft.comms.initial_storage_MB > 0 else None,
             "downlink_capacity_MB_per_day": round(float(S["downlink_capacity_MB"][-1]) / max(dur / 86400, 1e-9), 3),
             "data_generated_MB_per_day": round(gen_mb / max(dur / 86400, 1e-9), 3),
-            # either the store filled up noticeably, or more is made than the contacts can carry, however big the store is
-            "data_backlog_growing": bool(S["storage_MB"][-1] + S["data_lost_MB"][-1] > S["storage_MB"][0] + 0.05 * cap
-                                         or gen_mb > float(S["downlink_capacity_MB"][-1]) > 0),
+            # More is made than the contacts can carry. What is on board at the last instant says little: it depends on whether
+            # the run ends before or after a contact.
+            "data_backlog_growing": bool(gen_mb > float(S["downlink_capacity_MB"][-1])),
         })
         lat = data_latency_hours(t, sc.spacecraft.comms.initial_storage_MB, S["data_generated_MB"], S["data_downlinked_MB"], S["data_lost_MB"])
         if lat:

@@ -71,6 +71,8 @@ def test_entry_agrees_with_the_schema(path):
         assert e["max"] <= high
     if e["kind"] in ("number", "integer", "percent", "rate", "bytes") and not path.startswith("monte_carlo.dispersions"):
         assert "min" in e and "max" in e and "step" in e
+    if e["kind"] in ("number", "integer", "percent", "rate", "bytes"):  # the page refuses the same numbers as the engine
+        assert {k: e.get(k) for k in ("gt", "ge", "lt", "le")} == {k: next((getattr(m, k) for m in f.metadata if isinstance(m, c)), None) for k, c in (("gt", at.Gt), ("ge", at.Ge), ("lt", at.Lt), ("le", at.Le))}
     literal = next((a for a in [f.annotation, *get_args(f.annotation)] if get_origin(a) is Literal), None)
     if literal and e["kind"] == "select":
         assert {o[0] for o in e["options"]} == set(get_args(literal))

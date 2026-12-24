@@ -181,8 +181,8 @@ def _worker_init():
 
 
 def worked(summary: dict) -> bool:
-    """A run worked if the battery never fell below the alarm and all the data can get down."""
-    return not (summary.get("battery_alarm") or summary.get("data_lost_MB", 0) > 0 or summary.get("data_backlog_growing"))
+    """A run worked if the battery never fell below the alarm, was not draining, and all the data can get down."""
+    return not (summary.get("battery_alarm") or summary.get("orbit_avg_margin_W", 0) < 0 or summary.get("data_lost_MB", 0) > 0 or summary.get("data_backlog_growing"))
 
 
 def run_case(scenario_json: dict, case: dict, curve_points: int = 200) -> dict:

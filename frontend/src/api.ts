@@ -56,7 +56,7 @@ export async function waitFor(job: string, onProgress: (j: Job) => void): Promis
 // ------------------------------------------------------------------ designs: opened from files, saved in the browser or with the engine
 export async function openFile(text: string): Promise<{ design: Scenario; notes: string[] }> {
   let data: any
-  try { data = load(text) } catch { throw new Error('This file could not be read. It should be a design saved from this app, as YAML or JSON.') }
+  try { data = load(text) } catch { throw new Error('This file could not be read. It should be a saved design, as YAML or JSON.') }
   const satsheet = data?.marginPolicy && data?.components || String(data?.format ?? '').startsWith('satsheet')
   if (BASE !== null) {
     const r = await read<{ scenario: Scenario; notes: { text: string }[] }>(await fetch(`${BASE}/api/import`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: text }))

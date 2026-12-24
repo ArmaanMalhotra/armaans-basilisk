@@ -13,14 +13,13 @@ function Sheet({ close, onDemo, onDesign, onFile }: { close: () => void; onDemo:
     <>
       <h2>Demos</h2>
       <ul className="cards">{DEMOS.map((d, i) => <li key={d.id}><button type="button" onClick={() => { close(); onDemo(d.id) }}>
-        <span className="pic">{pics?.[i] && <img src={pics[i]} alt="" />}</span><b>{d.design.name}</b><span>{d.design.description.replace(' Illustrative numbers.', '')}</span></button></li>)}</ul>
+        <span className="pic">{pics?.[i] && <img src={pics[i]} alt="" />}</span><b>{d.design.name}</b><span>{d.design.description.replace(' Illustrative numbers.', '')}</span></button></li>)}
+        <li><button type="button" className="openfile" onClick={() => file.current?.click()}><b>Open a file</b><span>YAML, JSON or a Satsheet project.</span></button></li></ul>
       <p className="hint">All five use illustrative numbers.</p>
       <h2>My saved designs</h2>
       {mine?.length ? <ul className="items">{mine.map((s) => <li key={s.id}><button type="button" onClick={async () => { close(); onDesign(await openSaved(s.id)) }}>{s.name}</button>
-        <button type="button" className="close" aria-label={`Delete ${s.name}`} onClick={async () => { if (!confirm(`Delete ${s.name}? This cannot be undone.`)) return; await deleteDesign(s.id); setMine(await savedDesigns()) }}>×</button></li>)}</ul> : <p className="hint">{mine ? 'None yet. Save one from the ⋯ menu.' : 'Looking…'}</p>}
+        <button type="button" className="close" aria-label={`Delete ${s.name}`} onClick={async () => { if (!confirm(`Delete ${s.name}? This cannot be undone.`)) return; await deleteDesign(s.id); setMine(await savedDesigns()) }}>×</button></li>)}</ul> : <p className="hint">{mine ? 'None yet.' : 'Looking…'}</p>}
       <input ref={file} type="file" hidden accept=".yaml,.yml,.json,.txt" onChange={(e) => { const f = e.target.files?.[0]; if (f) { close(); onFile(f) } }} />
-      <button type="button" className="second" onClick={() => file.current?.click()}>Open a file</button>
-      <p className="hint">YAML, JSON or a Satsheet project.</p>
     </>
   )
 }

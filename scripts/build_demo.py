@@ -80,7 +80,8 @@ def case_run(folder: str, scenario: dict, name: str) -> dict:
     sc = Scenario.model_validate(scenario)
     r = run_scenario(sc)
     dump(Path(folder) / f"{name}.json", {"run": {**_run_view(r, validation_report()), "id": name}, "viz": exports.viz_payload(r)})
-    return {"run_id": name, "problem": insight.problem(sc, r.summary, insight.lifetime(sc))}
+    life = insight.lifetime(sc)
+    return {"run_id": name, "problem": insight.problem(sc, r.summary, life), "lifetime": life}
 
 
 def main() -> None:

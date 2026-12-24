@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Flight } from '../model/flight'
-import { caseName, chanceText, fixText, keyNumbers, verdict } from '../model/verdict'
-import { fmtTime } from '../format'
+import { caseName, chanceText, eventText, fixText, keyNumbers, verdict } from '../model/verdict'
 import { upgradeScenario } from '../model/scenario'
 import type { Scenario } from '../types'
 import type { ViewName } from '../three/globeScene'
@@ -45,7 +44,7 @@ function Flying({ source, main, study }: { source: Source; main: Flown; study: S
   const p = now?.problem ?? study?.problem, say = p && verdict(p, shown.data.viz)
   useEffect(() => { document.title = `${name} | Armaan's Basilisk` }, [name])
   const chance = shown.id === 'first' ? study?.chance : shown.id === 'fix' ? study?.chance_fix : null
-  const event = now && now.id !== 'fix' ? `${now.what} fails after ${fmtTime(now.start_h!)}.` : null
+  const event = now && now.id !== 'fix' ? eventText(now) : null
   return (
     <main className="view">
       <section className="hook" aria-label="Result">
@@ -54,9 +53,9 @@ function Flying({ source, main, study }: { source: Source; main: Flown; study: S
           <h1>{name}</h1>
           {event && <p className="event">{event}</p>}
           {say ? <><h2 className={say.tone}>{say.head}</h2><p className="body">{say.body}</p></> : <p className="body">Working out the verdict…</p>}
-          {study && shown.id === 'first' && study.problem.id !== 'ok' && <p className="fix">{study.fix ? fixText(study.fix, study.problem) : 'Testing changes that could fix it…'}</p>}
+          {study && shown.id === 'first' && study.problem.id !== 'ok' && <p className="fix">{study.fix ? fixText(study.fix, study.problem, study.chance_fix) : 'Testing fixes…'}</p>}
           {p && <dl>{keyNumbers(p, shown.data.run).map((k) => <div key={k.label}><dt>{k.label}</dt><dd className={k.tone === 'good' ? '' : k.tone}>{k.value}</dd></div>)}</dl>}
-          {(shown.id === 'first' || shown.id === 'fix') && <p className="chance">{chance ? chanceText(chance) : study && !study.done ? `Test runs with small random changes: ${study.progress?.stage.startsWith('chance') ? `${study.progress.done} of ${study.progress.total}` : 'waiting'}` : ''}</p>}
+          {(shown.id === 'first' || shown.id === 'fix') && <p className="chance">{chance ? chanceText(chance) : study && !study.done ? `Test runs: ${study.progress?.stage.startsWith('chance') ? `${study.progress.done} of ${study.progress.total}` : 'waiting'}` : ''}</p>}
         </div>
         <Layers run={shown.data.run} flight={flight} clock={clock} on={layers} set={setLayers}>
           {study && study.cases.length > 0 && <li className="whatif"><label>What if<select value={shown.id} onChange={(e) => pick(e.target.value as Case['id'])} disabled={!!loading}>
@@ -66,7 +65,7 @@ function Flying({ source, main, study }: { source: Source; main: Flown; study: S
         <TimeBar run={shown.data.run} flight={flight} clock={clock} />
         <a className="more" href="#detail" onClick={(e) => { e.preventDefault(); document.getElementById('detail')?.scrollIntoView({ behavior: 'smooth' }) }}>More detail<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.600" aria-hidden><path d="m3 6 5 5 5-5" /></svg></a>
       </section>
-      <Detail run={shown.data.run} flight={flight} clock={clock} study={study} first={main.run} source={source} alt={now ? caseName(now, study!.fix) : null} />
+      <Detail run={shown.data.run} flight={flight} clock={clock} study={study} first={main.run} source={source} now={now ?? null} />
     </main>
   )
 }

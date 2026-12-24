@@ -16,11 +16,11 @@ function news(name: string, kind: 'station' | 'target', passes: Pass[], f: Fligh
     const s = f.sending(t)
     if (s?.station === station) out.push(`Receiving ${fmtRate(s.kbps)}`)
     else if (now) out.push('The satellite is in view')
-    out.push(next ? `Next pass in ${wait(next.aos_s - t)}` : 'No more passes in this run')
+    out.push(next ? `Next pass in ${wait(next.aos_s - t)}` : 'No more passes')
     const got = f.viz.sending.reduce((a, [t0, t1, who, k]) => a + (who === station ? Math.max(0, Math.min(t1, t) - t0) * k / 8000 : 0), 0)
     out.push(`${fmtData(got)} received so far`)
   } else {
-    out.push(now ? 'In view now' : next ? `Next in view in ${wait(next.aos_s - t)}` : 'Not in view again in this run')
+    out.push(now ? 'In view now' : next ? `Next in view in ${wait(next.aos_s - t)}` : 'Not in view again')
     if (next?.sun_elevation_deg !== undefined && next.unavailable) out.push('Too dark then')
   }
   return out
@@ -78,7 +78,7 @@ export function Globe({ run, flight, clock, layers, inset, onView, view, fresh }
   return (
     <div className="globe" aria-label={`${run.scenario.spacecraft.name} flying around the Earth`} role="img">
       <div className="canvas" ref={host} />
-      {state === 'off' && <p className="no3d">This browser cannot show 3D graphics, so there is no globe. The text and graphs below have the full result.</p>}
+      {state === 'off' && <p className="no3d">This browser cannot show 3D graphics. The full result is in the text and graphs.</p>}
       {state === 'on' && <>
         <div className="pins" ref={pins}>
           {places.map((p, i) => <button key={p.kind + p.name} type="button" className="pin gone" onPointerEnter={() => setTip(i)} onPointerLeave={() => setTip(null)} onFocus={() => setTip(i)} onBlur={() => setTip(null)}>

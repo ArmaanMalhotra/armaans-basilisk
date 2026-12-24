@@ -42,7 +42,7 @@ export default function App() {
   // ---- links: #/build/<demo>, #/view/demo/<demo>, #/view/run/<run>, and every link from the earlier version
   useEffect(() => {
     const shared = sharedDesign(route)
-    if (shared) { shared.then((d) => { load(upgradeScenario(d), null); location.replace('#/build') }, () => { setNote({ text: 'That link could not be read. It may have been cut short.' }); location.replace('#/build') }); return }
+    if (shared) { shared.then((d) => { load(upgradeScenario(d), null); location.replace('#/build') }, () => { setNote({ text: 'That link could not be read.' }); location.replace('#/build') }); return }
     const old = oldLink(route, engineReady())
     if (old) { location.replace(old); return }
     const [, page, id] = route.match(/^#\/(build|view\/demo)\/([\w-]+)/) ?? [], d = id && demoDesign(id)
@@ -71,7 +71,7 @@ export default function App() {
 
   const change = useCallback((design: Scenario) => setCur((c) => ({ ...c, design })), [])
   const pickFile = async (f: File) => { try { const { design, notes } = await openFile(await f.text()); load(design, null, notes); location.hash = '#/build' } catch (e: any) { setNote({ text: e.message }) } }
-  const save = async () => { try { await saveDesign(cur.design); setNote({ text: engine ? 'Saved on this computer. It is under Open.' : 'Saved in this browser. It is under Open.' }) } catch { setNote({ text: 'It could not be saved here. Download the design file instead.' }) } }
+  const save = async () => { try { await saveDesign(cur.design); setNote({ text: engine ? 'Saved. It is under Open.' : 'Saved in this browser, under Open.' }) } catch { setNote({ text: 'It could not be saved. Download the design file instead.' }) } }
   const getFile = () => download(fileName(cur.design, 'yaml'), designFile(cur.design), 'text/yaml')
   return (
     <>
@@ -88,7 +88,7 @@ export default function App() {
         {note.undo && <button type="button" className="link" onClick={() => { setCur(note.undo!); setNote(null); location.hash = '#/build' }}>Go back to {note.undo.design.name}</button>}
         <button type="button" className="close" aria-label="Dismiss" onClick={() => setNote(null)}>×</button></div>}
       {showing ? <ViewPage source={showing} onBack={() => { location.hash = '#/build' }} onDesign={(d) => { if (!sameDesign(d, now.current.design)) load(d, matchingDemo(d)?.id ?? null) }} />
-        : <BuildPage design={cur.design} onChange={change} onView={() => view()} busy={busy} changed={!!cur.from && !matchingDemo(cur.design)} onReset={() => setCur({ design: demoDesign(cur.from!)!, from: cur.from })} />}
+        : <BuildPage design={cur.design} onChange={change} onView={() => view()} busy={busy} changed={!!cur.from && !matchingDemo(cur.design)} demo={!!matchingDemo(cur.design)} onReset={() => setCur({ design: demoDesign(cur.from!)!, from: cur.from })} />}
       {panel === 'install' && <Install changed={!matchingDemo(cur.design)} original={cur.from ? demoDesign(cur.from)?.name ?? null : null} onFile={getFile} onDemo={() => flyDemo(cur.from!)} onClose={() => setPanel(null)} />}
       {panel === 'accuracy' && <Accuracy onClose={() => setPanel(null)} />}
       {panel === 'about' && <About onClose={() => setPanel(null)} />}

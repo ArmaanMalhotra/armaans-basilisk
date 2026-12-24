@@ -71,7 +71,7 @@ def problem(sc: Scenario, s: dict, life: Optional[dict] = None) -> dict:
         return {"id": "draining", "short_W": -margin, "hours_left": s["final_soc"] * bat.capacity_Wh / -margin}
     if s.get("data_lost_MB", 0) > 0:
         return {"id": "loses_data", "lost_MB_per_day": s["data_lost_MB"] / s["duration_hours"] * 24, "made": made, "room": room}
-    if c.enabled and made > 0 and (made > room or s.get("data_backlog_growing")) and (room > 0 or sc.ground_stations):
+    if c.enabled and made > 0 and made > room and (room > 0 or s["usable_contact_minutes"]):
         return {"id": "backlog", "made": made, "room": room}
     idle = _payload_idle(sc, s)
     if idle:
@@ -147,7 +147,7 @@ def levers(sc: Scenario, p: dict, s: dict) -> list[dict]:
             out.append({"lever": key, "unit": unit, "from": now, "values": values, "change": change, **more})
     if p["id"] in ("flat", "low", "draining"):
         area = sum(x.area_m2 for x in sp.solar_panels)
-        got = s["orbit_avg_generated_W"] - s["orbit_avg_losses_W"]
+        got = s["orbit_avg_delivered_W"]
         need = s["orbit_avg_consumed_W"] + s["orbit_avg_unserved_W"]
         k = max(1.0, need / got) if got > 0 else 3.0
         if s["orbit_avg_margin_W"] < 0.5 * MARGIN * need:
@@ -243,7 +243,7 @@ def _with(sc: Scenario, change: Callable[[dict], None]) -> Scenario:
 
 
 KEEP = ["min_soc", "settled_min_soc", "deepest_dip", "battery_alarm", "hours_without_power", "orbit_avg_margin_W", "orbit_avg_generated_W", "orbit_avg_consumed_W",
-        "orbit_avg_unserved_W", "orbit_avg_losses_W", "data_generated_MB_per_day", "downlink_capacity_MB_per_day", "data_lost_MB", "data_backlog_growing",
+        "orbit_avg_unserved_W", "orbit_avg_losses_W", "orbit_avg_delivered_W", "data_generated_MB_per_day", "downlink_capacity_MB_per_day", "data_lost_MB", "data_backlog_growing",
         "longest_gap_hours", "usable_contact_minutes", "final_soc", "per_load", "duration_hours", "eclipse_fraction", "target_accesses", "target_accesses_too_dark",
         "contact_minutes_total", "passes_total"]
 
@@ -329,6 +329,9 @@ def spreads(sc: Scenario) -> list[dict]:
         out.append({"parameter": "orbit.altitude_km", "sigma": 5.0})
     if sc.orbit.type == "sun_synchronous":
         out.append({"parameter": "orbit.ltan_hours", "sigma": 0.25})
+    if sc.orbit.type in ("sun_synchronous", "keplerian") and (sc.ground_stations or sc.targets):
+        # nobody chooses where in the orbit a rideshare lets go, and it decides which places are passed on which day
+        out.append({"parameter": "orbit.true_anomaly_deg", "distribution": "uniform", "low": 0.0, "high": 360.0})
     if sp.comms.enabled:
         if not sp.comms.link:
             out.append({"parameter": "comms.downlink_rate_kbps", "sigma": 0.05 * sp.comms.downlink_rate_kbps})
@@ -350,23 +353,25 @@ def chance(sc: Scenario, cases: list[dict], what: str) -> dict:
     """Outcome of the random runs, and the input that matters most for the thing the verdict is about."""
     ok = [c for c in cases if "error" not in c]
     n, k = len(ok), sum(c["worked"] for c in ok)
-    data = what in ("loses_data", "backlog", "data")
+    about = "data" if what in ("loses_data", "backlog", "data") else "battery" if what in ("low", "battery") else "power"
     for c in ok:
         m = c["metrics"]
-        c["score"] = m.get("downlink_capacity_MB_per_day", 0) - m.get("data_generated_MB_per_day", 0) if data else m["orbit_avg_margin_W"]
+        c["score"] = m.get("downlink_capacity_MB_per_day", 0) - m.get("data_generated_MB_per_day", 0) if about == "data" else (
+            m["min_soc"] - sc.spacecraft.battery.min_soc_alarm if about == "battery" else m["orbit_avg_margin_W"])
     ys = montecarlo._rank([c["score"] for c in ok]) if ok else []
     rows = [{"parameter": d.parameter, "rho": montecarlo._rank_correlation(montecarlo._rank([c["params"][d.parameter] for c in ok]), ys)} for d in sc.monte_carlo.dispersions]
     rows = sorted((r for r in rows if r["rho"] is not None), key=lambda r: -abs(r["rho"]))
     lo, hi = montecarlo.wilson(k, n)
-    return {"runs": n, "worked": k, "errors": len(cases) - n, "range95": [round(lo, 3), round(hi, 3)], "about": "data" if data else "power", "drivers": rows,
+    return {"runs": n, "worked": k, "errors": len(cases) - n, "range95": [round(lo, 3), round(hi, 3)], "about": about, "drivers": rows,
             "dispersions": [d.model_dump(mode="json") for d in sc.monte_carlo.dispersions],
             "lowest": sorted(round(c["metrics"]["settled_min_soc"], 4) for c in ok), "spare": sorted(float(f"{c['score']:.4g}") for c in ok)}
 
 
 # --------------------------------------------------------------------------------- what if
 def failures(sc: Scenario, s: dict) -> list[dict]:
-    """Failure cases for the What if switch: the panel that makes most, and the ground station used most. Each starts a quarter of the way in."""
-    out, at = [], round(sc.simulation.duration_hours / 4, 1)
+    """Failure cases for the What if switch: the panel that makes most, and the ground station used most. Each is out from
+    the start: averages over a flight that begins healthy would look better than the failure is."""
+    out, at = [], 0.0
     panels = sc.spacecraft.solar_panels
     if panels:
         big = max(panels, key=lambda p: s.get("panel_avg_W", {}).get(p.name, p.area_m2 * p.efficiency))
@@ -398,7 +403,8 @@ def harder_cases(sc: Scenario, fix: Optional[dict], run: Runner, step: Callable[
     d = Scenario.model_validate(fix["scenario"]) if fixed else sc
     try:
         rev = review.run_review(d, review.ReviewOptions(case_hours=min(72.0, max(24.0, d.simulation.duration_hours))), lambda cases, done: run(review.run_variant, [(c,) for c in cases], lambda i, n: done()), lambda i, n: step("review", i, n))
-        return {"rows": review_table(rev), "cases": rev["stats"]["cases"], "passed": rev["stats"]["passed"], "fixed": fixed}
+        rows = [r for r in review_table(rev) if not (d.spacecraft.attitude.mode == "tumbling" and r["group"] == "safe mode")]  # it tumbles already
+        return {"rows": rows, "cases": len(rows), "passed": sum(r["ok"] for r in rows), "fixed": fixed}
     except ValueError as e:
         return {"rows": [], "cases": 0, "passed": 0, "fixed": fixed, "error": str(e)}
 

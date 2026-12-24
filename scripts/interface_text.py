@@ -36,6 +36,8 @@ def holes(t: str) -> str:
 
 def readable(t: str) -> bool:
     words = re.findall(r"[A-Za-z’']{2,}", t)
+    if re.match(r"POST|DELETE|Content-Type|Enter$|Escape$|\(prefers|display:|const |spacecraft\.|…\.+json|…export", t):  # code, not text
+        return False
     if not words or re.search(r"[#_/\\]|\.\w+\[|=>|\bvar\(|^\.|px\b|^M\d|\{|\}|\$|\bsource\b.*rev", t):
         return False
     return bool(re.match(r"^[A-Z…]", t) and len(t) > 2 and not re.fullmatch(r"[A-Z][a-z]+[A-Z]\w*", t)) or (len(words) >= 3 and "-" not in words[0])

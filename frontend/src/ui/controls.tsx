@@ -12,11 +12,14 @@ export function Label({ children, eng, tip, htmlFor }: { children: ReactNode; en
   )
 }
 
+/** What to say when something typed cannot be used. Nothing changes silently. */
+export const refused = (t: string, kept: string) => `“${t.trim()}” cannot be used here, so it stays at ${kept}.`
+
 const STEPS = 1000
 export interface QuantityProps { floor?: number; label: string; eng?: string; tip?: string; unit?: string; value: number; min: number; max: number; log?: boolean; step?: number; onChange: (v: number) => void; note?: ReactNode; show?: (v: number) => string; parse?: (t: string) => number }
 /** Slider with a number box. The slider covers the usual range; the box takes any number the design allows. */
 export function Quantity({ floor = 0, label, eng, tip, unit, value, min, max, log, step, onChange, note, show, parse }: QuantityProps) {
-  const id = useId(), [text, setText] = useState<string | null>(null), zero = log && min <= 0, lo = zero ? max / 1e5 : min
+  const id = useId(), [text, setText] = useState<string | null>(null), [no, setNo] = useState<string | null>(null), zero = log && min <= 0, lo = zero ? max / 1e5 : min
   const at = (v: number) => (log ? (v <= 0 ? 0 : Math.log(Math.max(v, lo) / lo) / Math.log(max / lo)) : (v - min) / (max - min)) * STEPS
   const from = (p: number) => {
     if (p <= 0) return min
@@ -25,7 +28,9 @@ export function Quantity({ floor = 0, label, eng, tip, unit, value, min, max, lo
   }
   const tidy = (v: number) => Number(v.toPrecision(10))
   const shown = text ?? (parse && show ? show(value) : String(Number(value.toPrecision(5))))
-  const commit = (t: string) => { setText(t); const v = parse ? parse(t) : Number(t.replace(',', '.')); if (t.trim() && Number.isFinite(v) && v >= floor) onChange(v) }
+  const read = (t: string) => { const v = parse ? parse(t) : Number(t.replace(',', '.').replace('−', '-')); return t.trim() && Number.isFinite(v) && v >= floor ? v : null }
+  const commit = (t: string) => { setText(t); setNo(null); const v = read(t); if (v !== null) onChange(v) }
+  const done = () => { if (text?.trim() && read(text) === null) setNo(refused(text, show ? show(value) : `${sig(value)}${unit ? ` ${unit}` : ''}`)); setText(null) }
   const pos = Math.max(0, Math.min(STEPS, at(value)))
   return (
     <div className="field quantity">
@@ -33,8 +38,8 @@ export function Quantity({ floor = 0, label, eng, tip, unit, value, min, max, lo
       <input type="range" min={0} max={STEPS} value={pos} style={{ '--p': `${pos / STEPS * 100}%` } as React.CSSProperties} aria-label={label} aria-valuetext={show ? show(value) : `${sig(value)} ${unit ?? ''}`}
         onKeyDown={(e) => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (d && step && !log) { e.preventDefault(); onChange(tidy(Math.max(min, Math.min(max, (Math.round(value / step) + d) * step)))) } else if (d) { e.preventDefault(); onChange(tidy(from(Math.max(0, Math.min(STEPS, pos + d * 10))))) } }}
         onChange={(e) => onChange(tidy(from(Number(e.target.value))))} />
-      <span className="numbox"><input id={id} inputMode="decimal" size={6} value={shown} onChange={(e) => commit(e.target.value)} onBlur={() => setText(null)} onKeyDown={(e) => { if (e.key === 'Enter') setText(null) }} />{unit && <em>{unit}</em>}</span>
-      {note && <p className="note">{note}</p>}
+      <span className="numbox"><input id={id} inputMode="decimal" size={6} value={shown} onChange={(e) => commit(e.target.value)} aria-invalid={!!no || undefined} onBlur={done} onKeyDown={(e) => { if (e.key === 'Enter') done() }} />{unit && <em>{unit}</em>}</span>
+      {no ? <p className="note" role="alert">{no}</p> : note && <p className="note">{note}</p>}
     </div>
   )
 }

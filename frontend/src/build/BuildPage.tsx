@@ -8,7 +8,7 @@ import { SimpleForm } from './SimpleForm'
 
 type Mode = 'simple' | 'advanced'
 const MODE = 'ab.mode'
-export function BuildPage({ design, onChange, onView, busy, changed, onReset }: { design: Scenario; onChange: (s: Scenario) => void; onView: () => void; busy: number | null; changed: boolean; onReset: () => void }) {
+export function BuildPage({ design, onChange, onView, busy, changed, demo, onReset }: { design: Scenario; onChange: (s: Scenario) => void; onView: () => void; busy: number | null; changed: boolean; demo: boolean; onReset: () => void }) {
   const [mode, setMode] = useState<Mode>(() => (localStorage.getItem(MODE) === 'advanced' ? 'advanced' : 'simple')), [open, setOpen] = useState<string[]>(['orbit'])
   const choose = (m: Mode) => { setMode(m); try { localStorage.setItem(MODE, m) } catch { /* it starts in Simple next time */ } }
   const [hover, setHover] = useState<string | null>(null), [sticky, setSticky] = useState<string | null>(null), [fromScene, setFromScene] = useState<string | null>(null)
@@ -27,6 +27,7 @@ export function BuildPage({ design, onChange, onView, busy, changed, onReset }: 
     <main className="build">
       <div className="inputs" ref={left}>
         <header>
+          {demo && <p className="lead">Design a small satellite and see if it would work. <button type="button" className="link" onClick={() => document.querySelector<HTMLButtonElement>('.menu > button')?.click()}>Other examples</button></p>}
           <input className="title" aria-label="Name of this design" value={design.name} maxLength={120} onChange={(e) => onChange({ ...design, name: e.target.value, spacecraft: { ...design.spacecraft, name: e.target.value || 'Satellite' } })} />
           <p>{design.description}{changed && <> <button type="button" className="link" onClick={onReset}>Undo my changes</button></>}</p>
         </header>
@@ -39,7 +40,7 @@ export function BuildPage({ design, onChange, onView, busy, changed, onReset }: 
       <div className="stage">
         <SatelliteView design={design} focus={active} turnTo={sticky} onPick={pick} onHover={setFromScene} />
         <div className="under">
-          <Readouts design={design} onGo={pick} />
+          <Readouts design={design} wrong={issues.length > 0} onGo={pick} />
           <div className="go">
             {issues.map((i) => <p key={i.text} className="issue">{i.text}</p>)}
             <button type="button" className="main" disabled={issues.length > 0 || busy !== null} style={busy !== null ? { '--p': `${busy * 100}%` } as React.CSSProperties : undefined} data-busy={busy !== null || undefined} onClick={onView}>{busy === null ? 'View this satellite' : busy < 0.99 ? `Flying it, ${Math.round(busy * 100)}%` : 'Opening the view'}</button>

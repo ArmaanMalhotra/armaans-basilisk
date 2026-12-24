@@ -30,7 +30,7 @@ export function Layers({ run, flight: f, clock, on, set, children }: { run: RunM
         {dead ? <span className="bad">Everything is switched off</span> : <span className="parts">{sp.loads.map((l, i) => <span key={l.name} className={f.on(i, t) ? 'lit' : ''}>{l.name}<em>{f.on(i, t) ? fmtPower(l.power_W) : 'off'}</em></span>)}{sp.comms.enabled && <span className={send ? 'lit' : ''}>radio transmitter<em>{send ? fmtPower(sp.comms.transmitter_power_W) : 'off'}</em></span>}</span>}
       </>)}
       {pay >= 0 && row('camera', sp.loads[pay].payload_type === 'camera' ? 'Camera view' : 'Payload view', <span>{!dead && f.on(pay, t) ? `The ${sp.loads[pay].name} is on` : `The ${sp.loads[pay].name} is off`}</span>)}
-      {row('shadow', 'Earth’s shadow', <span>{cur ? `In shadow for ${wait(cur[1] - t)} more` : next ? `Next shadow in ${wait(next[0] - t)}` : 'No more shadow in this run'}</span>)}
+      {row('shadow', 'Earth’s shadow', <span>{cur ? `In shadow for ${wait(cur[1] - t)} more` : next ? `Next shadow in ${wait(next[0] - t)}` : 'No more shadow'}</span>)}
       {children}
     </ul>
   )

@@ -28,8 +28,10 @@ export function sun(jd: number): { dir: Vec3; flux: number } {
   return { dir: [Math.cos(lam), Math.sin(lam) * Math.cos(eps), Math.sin(lam) * Math.sin(eps)], flux: FLUX / (r * r) }
 }
 
-interface Elements { a: number; e: number; i: number; raan: number; argp: number; M0: number; jd0: number }
+interface Elements { a: number; e: number; i: number; raan: number; argp: number; M0: number; jd0: number; mean?: boolean }
 const trueToMean = (f: number, e: number) => { const E = 2 * Math.atan2(Math.sqrt(1 - e) * Math.sin(f / 2), Math.sqrt(1 + e) * Math.cos(f / 2)); return E - e * Math.sin(E) }
+const eccentric = (M: number, e: number) => { let E = M; for (let j = 0; j < 12; j++) E -= (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E)); return E }
+const meanToTrue = (M: number, e: number) => { const E = eccentric(M, e); return 2 * Math.atan2(Math.sqrt(1 + e) * Math.sin(E / 2), Math.sqrt(1 - e) * Math.cos(E / 2)) }
 
 export function elements(s: Scenario): Elements {
   const o = s.orbit, jd0 = julian(s.simulation.start_utc)
@@ -47,7 +49,7 @@ export function elements(s: Scenario): Elements {
     const l1 = o.line1.trim(), l2 = o.line2.trim(), yy = Number(l1.slice(18, 20)), day = Number(l1.slice(20, 32))
     const n = Number(l2.slice(52, 63)) * 2 * Math.PI / 86400, e = Number('0.' + l2.slice(26, 33).trim())
     return { a: Math.cbrt(MU / (n * n)), e, i: Number(l2.slice(8, 16)) * RAD, raan: Number(l2.slice(17, 25)) * RAD, argp: Number(l2.slice(34, 42)) * RAD, M0: Number(l2.slice(43, 51)) * RAD,
-      jd0: Date.UTC(yy < 57 ? 2000 + yy : 1900 + yy, 0, 1) / 86400000 + 2440587.5 + day - 1 }
+      jd0: Date.UTC(yy < 57 ? 2000 + yy : 1900 + yy, 0, 1) / 86400000 + 2440587.5 + day - 1, mean: true }
   }
   const jd = julian(o.epoch_utc)
   let r = o.position_m, v = o.velocity_m_s
@@ -65,13 +67,20 @@ export function elements(s: Scenario): Elements {
   return { a, e, i, raan, argp, M0: trueToMean(f, e), jd0: jd }
 }
 
+/** The size of the orbit averaged over a turn, from its size at one moment (Brouwer's first-order term). The bulge of the Earth
+ * makes the momentary size swing by about 9 km in low orbit. Left in, the satellite would be minutes out of place after three days. */
+function averaged(el: Elements): Elements {
+  if (el.mean) return el
+  const f = el.e > 0 ? meanToTrue(el.M0, el.e) : el.M0, q = (1 + el.e * Math.cos(f)) / (1 - el.e ** 2), si2 = Math.sin(el.i) ** 2
+  const swing = J2 / 2 * (RE / el.a) ** 2 * ((2 - 3 * si2) * (q ** 3 - (1 - el.e ** 2) ** -1.5) + 3 * si2 * q ** 3 * Math.cos(2 * (el.argp + f)))
+  return { ...el, a: el.a / (1 + swing) }
+}
 function propagator(el: Elements): (t: number) => { r: Vec3; v: Vec3 } {
   const n0 = Math.sqrt(MU / el.a ** 3), p = el.a * (1 - el.e ** 2), k = 1.5 * J2 * (RE / p) ** 2 * n0, ci = Math.cos(el.i), si = Math.sin(el.i)
   const dRaan = -k * ci, dArgp = k * (2 - 2.5 * si * si), n = n0 + k * Math.sqrt(1 - el.e ** 2) * (1 - 1.5 * si * si)
   return (t) => {
     const M = el.M0 + n * t
-    let E = M
-    if (el.e > 0) for (let j = 0; j < 12; j++) E -= (E - el.e * Math.sin(E) - M) / (1 - el.e * Math.cos(E))
+    const E = el.e > 0 ? eccentric(M, el.e) : M
     const f = el.e > 0 ? 2 * Math.atan2(Math.sqrt(1 + el.e) * Math.sin(E / 2), Math.sqrt(1 - el.e) * Math.cos(E / 2)) : M
     const R = el.a * (1 - el.e * Math.cos(E)), W = el.raan + dRaan * t, u = el.argp + dArgp * t + f
     const cW = Math.cos(W), sW = Math.sin(W), cu = Math.cos(u), su = Math.sin(u)
@@ -147,7 +156,7 @@ function yearShadow(el: Elements): number {
 
 const RESTART = 0.05
 export function estimate(s: Scenario, stepS = 30): Estimate {
-  const el = elements(s), at = propagator(el), sp = s.spacecraft, c = sp.comms, a = sp.attitude, ls = sp.power_losses ?? { array_to_bus: 1, battery_charge: 1, battery_discharge: 1 }
+  const el = averaged(elements(s)), at = propagator(el), sp = s.spacecraft, c = sp.comms, a = sp.attitude, ls = sp.power_losses ?? { array_to_bus: 1, battery_charge: 1, battery_discharge: 1 }
   const T = 2 * Math.PI * Math.sqrt(el.a ** 3 / MU), hours = Math.min(s.simulation.duration_hours, 72), n = Math.max(2, Math.ceil(hours * 3600 / stepS))
   const stations = s.ground_stations.map(site), targets = s.targets.map(site), used = s.ground_stations.map((g) => !c.stations || c.stations.includes(g.name))
   const panels = sp.solar_panels.map((p) => ({ n: unit(p.normal_body), W: p.area_m2 * p.efficiency }))

@@ -1,6 +1,6 @@
 schema_version: 1.0.0
 name: 3U with a flat battery
-description: A small radio relay that is always on, with cells on its body only. It cannot stay alive. Illustrative numbers.
+description: A radio relay that is always on, with cells on its body only. Illustrative numbers.
 simulation: {start_utc: '2027-03-21T00:00:00Z', duration_hours: 48, step_s: 10}
 environment: {gravity: j2, sun_gravity: true, moon_gravity: true, drag: true, drag_coefficient: 2.2, drag_area_m2: 0.039}
 orbit: {type: sun_synchronous, altitude_km: 475, ltan_hours: 10.5}

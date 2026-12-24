@@ -1,6 +1,6 @@
 schema_version: 1.0.0
 name: 3U laser link
-description: Inspired by UChicago's PULSE-A laser mission. The numbers are placeholders, not team data.
+description: "Inspired by UChicago's PULSE-A. Placeholder numbers, not team data."
 simulation: {start_utc: '2027-03-21T00:00:00Z', duration_hours: 48, step_s: 10}
 environment: {gravity: j2, sun_gravity: true, moon_gravity: true, drag: true, drag_coefficient: 2.2, drag_area_m2: 0.064}
 orbit: {type: sun_synchronous, altitude_km: 500, ltan_hours: 10.5}

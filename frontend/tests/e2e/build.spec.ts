@@ -54,3 +54,24 @@ test('without 3D graphics the form and estimates still work', async ({ page }) =
   await expect(page.getByText('cannot show 3D graphics')).toBeVisible()
   await expect(page.locator('.readout').first()).toBeVisible()
 })
+
+test('something that cannot be used is said so, and an impossible design gets no rating', async ({ page }) => {
+  await page.goto('?demo&test#/build/1_earth_imager')
+  const box = page.locator('#g-orbit').getByLabel('Altitude', { exact: true }).last()
+  await box.fill('abc'); await box.press('Enter')
+  await expect(page.locator('#g-orbit [role=alert]')).toHaveText('“abc” cannot be used here, so it stays at 510 km.')
+  await expect(box).toHaveValue('510')
+  await box.fill('500')
+  await expect(page.locator('#g-orbit [role=alert]')).toHaveCount(0)
+  await page.getByLabel('Battery size').last().fill('0')
+  await expect(page.locator('.issue')).toHaveText('Battery size must be more than 0 Wh.')
+  await expect(page.locator('.readouts .verdict')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'View this satellite' })).toBeDisabled()
+})
+
+test('the first screen says what the site is and offers the other demos', async ({ page }) => {
+  await page.goto('?demo&test#/build/1_earth_imager')
+  await expect(page.getByText('Design a small satellite and see if it would work.')).toBeVisible()
+  await page.getByRole('button', { name: 'Other examples' }).click()
+  await expect(page.locator('.cards button')).toHaveCount(6)
+})

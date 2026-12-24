@@ -11,18 +11,16 @@ export const firstDark = (v: Viz) => (v.dead.length ? v.dead[0][0] / 3600 : null
 export function verdict(p: Problem, v: Viz): { head: string; body: string; tone: Tone } {
   const flat = firstDark(v)
   switch (p.id) {
-    case 'flat': return { tone: 'bad', head: flat !== null ? `The battery runs flat after ${fmtTime(Math.max(flat, 1 / 60))}.` : 'The battery runs flat.', body: p.short_W > 0 ? `It uses ${fmtPower(p.short_W)} more than the panels deliver.` : 'The panels make enough on average, but the battery cannot carry it through the low points.' }
-    case 'low': return { tone: 'bad', head: `The battery falls to ${fmtPct(p.lowest)}.`, body: `This design should never go below ${fmtPct(p.alarm)}.` }
-    case 'draining': return { tone: 'bad', head: 'The battery is slowly draining.', body: `It uses ${fmtPower(p.short_W)} more than the panels deliver, so it would run flat in about ${fmtTime(p.hours_left)}.` }
+    case 'flat': return { tone: 'bad', head: flat !== null ? `The battery runs flat after ${fmtTime(Math.max(flat, 1 / 60))}.` : 'The battery runs flat.', body: p.short_W > 0 ? `It needs ${fmtPower(p.short_W)} more than the panels deliver.` : 'The panels make enough on average, but the battery is too small for the dark.' }
+    case 'low': return { tone: 'bad', head: `The battery falls to ${fmtPct(p.lowest)}.`, body: `Your limit is ${fmtPct(p.alarm)}.` }
+    case 'draining': return { tone: 'bad', head: 'The battery is slowly draining.', body: `It needs ${fmtPower(p.short_W)} more than the panels deliver, and runs flat in about ${fmtTime(p.hours_left)}.` }
     case 'loses_data': return { tone: 'bad', head: 'Data is being thrown away.', body: `The storage fills up and ${fmtData(p.lost_MB_per_day)} a day is lost.` }
-    case 'backlog': return p.made > p.room
-      ? { tone: 'bad', head: 'Your data is piling up.', body: `The satellite collects ${fmtData(p.made)} a day but can only send down ${fmtData(p.room)}.` }
-      : { tone: 'bad', head: 'Your data is piling up.', body: `More is stored at the end than at the start, although the stations could take ${fmtData(p.room)} a day.` }
-    case 'idle': return { tone: 'bad', head: `The ${p.payload} never runs.`, body: p.too_dark > 0 ? 'It passes its targets, but only when they are too dark.' : 'It never passes a target high enough in the sky.' }
-    case 'no_contact': return { tone: 'bad', head: 'It can never talk to the ground.', body: p.stations ? 'No ground station ever has a usable contact.' : 'There is no ground station.' }
-    case 'long_gap': return { tone: 'tight', head: `It goes ${fmtTime(p.gap_h)} without contact.`, body: 'More than a day is a long time to wait if something breaks.' }
+    case 'backlog': return { tone: 'bad', head: 'Your data is piling up.', body: `It collects ${fmtData(p.made)} a day but can only send down ${fmtData(p.room)}.` }
+    case 'idle': return { tone: 'bad', head: `The ${p.payload} never runs.`, body: p.too_dark > 0 ? 'It only passes its targets in the dark.' : 'It never passes close enough to a target.' }
+    case 'no_contact': return { tone: 'bad', head: 'It can never talk to the ground.', body: p.stations ? 'No station ever sees it well enough.' : 'There is no ground station.' }
+    case 'long_gap': return { tone: 'tight', head: `It goes ${fmtTime(p.gap_h)} without contact.`, body: 'That is long if something breaks.' }
     case 'falls_early': return { tone: 'bad', head: `It falls back to Earth after ${fmtTime(p.years * 8766)}.`, body: `The mission is planned for ${fmtTime(p.mission_years * 8766)}.` }
-    case 'stays_long': return { tone: 'tight', head: `It stays up ${p.capped ? 'for more than ' : 'about '}${fmtTime(p.years * 8766)}.`, body: 'US rules want it down within five years of the end of the mission.' }
+    case 'stays_long': return { tone: 'tight', head: `It stays up ${p.capped ? 'for more than ' : 'about '}${fmtTime(p.years * 8766)}.`, body: 'US rules want it down within five years of its last day.' }
     default: {
       const k = p.spare === null || p.spare === undefined ? null : p.spare
       if (p.tightest === 'data') return { tone: 'good', head: 'This design works.', body: `Data is the tightest part. It makes ${fmtData(p.made)} a day and can send down ${fmtData(p.room)}.` }
@@ -34,10 +32,13 @@ export function verdict(p: Problem, v: Viz): { head: string; body: string; tone:
 }
 
 /** The tested fix, with its number. */
-export function fixText(f: Fix, p: Problem): string {
-  if (f.none) return 'No single change we tried was enough. It needs more than one.'
+export function fixText(f: Fix, p: Problem, sure?: Chance | null): string {
+  if (f.none) return 'No single change was enough.'
+  return change(f, p) + (sure ? ` It did so in ${sure.worked} of ${sure.runs} test runs.` : '')
+}
+function change(f: Fix, p: Problem): string {
   const to = f.to as number, from = f.from as number
-  const end = p.id === 'flat' || p.id === 'low' || p.id === 'draining' ? 'would keep it running' : p.id === 'falls_early' ? 'would keep it up long enough' : p.id === 'stays_long' ? 'would bring it down in time' : 'would clear it'
+  const end = p.id === 'flat' || p.id === 'low' || p.id === 'draining' ? 'would keep it running' : p.id === 'falls_early' ? 'would keep it up' : p.id === 'stays_long' ? 'would bring it down' : 'would clear it'
   switch (f.lever) {
     case 'area': return `About ${sig(to, 2)} m² of panels, up from ${sig(from)} m², ${end}.`
     case 'wings': return `Two panel wings with ${sig(to, 2)} m² of cells ${end}.`
@@ -50,6 +51,8 @@ export function fixText(f: Fix, p: Problem): string {
     case 'altitude': return `Flying at ${sig(to)} km instead of ${sig(from)} km ${end}.`
   }
 }
+/** What is different in a failure case. */
+export const eventText = (c: Case) => (c.id === 'panel' ? `Flying without ${c.what}.` : `Flying without the ${c.what} station.`)
 export const fixShort = (f: Fix): string => ({ area: 'Bigger panels', wings: 'Panel wings', load: 'Less power use', battery: 'Bigger battery', speed: 'Faster radio', station: 'Extra station', payload_rate: 'Less data', storage: 'More storage', altitude: 'New altitude' })[f.lever]
 export const caseName = (c: Case, f: Fix | null) => (c.id === 'fix' ? (f && !f.none ? fixShort(f) : 'With the fix') : c.id === 'panel' ? 'A panel fails' : 'A station fails')
 
@@ -58,10 +61,11 @@ export function keyNumbers(p: Problem, r: RunMeta): { label: string; value: stri
   const s = r.summary, d = r.scenario, out: { label: string; value: string; tone?: Tone }[] = [], bat = d.spacecraft.battery.min_soc_alarm
   const m = s.orbit_avg_margin_W as number, need = (s.orbit_avg_consumed_W + s.orbit_avg_unserved_W) as number
   if (p.id === 'flat') {
-    out.push({ label: 'Time without power', value: fmtPct(s.hours_without_power / s.duration_hours), tone: 'bad' }, { label: 'Panels deliver, after losses', value: fmtPower(s.orbit_avg_generated_W - s.orbit_avg_losses_W) }, { label: 'It needs, on average', value: fmtPower(need) })
+    out.push({ label: 'Time without power', value: fmtPct(s.hours_without_power / s.duration_hours), tone: 'bad' }, { label: 'Panels deliver', value: fmtPower(s.orbit_avg_delivered_W ?? s.orbit_avg_generated_W - s.orbit_avg_losses_W) }, { label: 'It needs', value: fmtPower(need) })
   } else {
+    if (s.per_target && d.spacecraft.loads.some((l) => l.when === 'target_access')) { const seen = Object.values(s.per_target as Record<string, number>); out.push({ label: 'Targets reached', value: `${seen.filter((n) => n > 0).length} of ${seen.length}` }) }
     if (!(p.id === 'ok' && p.tightest === 'power') && p.id !== 'draining') out.push({ label: 'Power to spare', value: fmtPower(m), tone: m < 0 ? 'bad' : m < 0.05 * need ? 'tight' : 'good' })
-    if (!(p.id === 'ok' && p.tightest === 'battery') && p.id !== 'low') out.push({ label: 'Lowest battery charge', value: fmtPct(s.settled_min_soc), tone: s.settled_min_soc < bat ? 'bad' : s.settled_min_soc < bat + 0.1 ? 'tight' : 'good' })
+    if (!(p.id === 'ok' && p.tightest === 'battery') && p.id !== 'low') out.push({ label: 'Lowest charge once settled', value: fmtPct(s.settled_min_soc), tone: s.settled_min_soc < bat ? 'bad' : s.settled_min_soc < bat + 0.1 ? 'tight' : 'good' })
   }
   if (d.spacecraft.comms.enabled) {
     if (!['backlog', 'loses_data'].includes(p.id) && !(p.id === 'ok' && p.tightest === 'data') && s.data_generated_MB_per_day > 0) out.push({ label: 'Data sent down a day', value: fmtData(s.data_downlinked_MB / s.duration_hours * 24) })
@@ -70,4 +74,4 @@ export function keyNumbers(p: Problem, r: RunMeta): { label: string; value: stri
   }
   return out.slice(0, 4)
 }
-export const chanceText = (c: Chance) => `Worked in ${c.worked} of ${c.runs} test runs with small random changes.`
+export const chanceText = (c: Chance) => `Worked in ${c.worked} of ${c.runs} test runs.`

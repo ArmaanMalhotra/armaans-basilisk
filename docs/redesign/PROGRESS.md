@@ -9,15 +9,13 @@ Read `SPEC.md` first, then this file.
 
 ## In progress
 
-- Reviewer pass on View and Advanced (milestones 5 to 7), then milestone 9.
+- Milestone 9: second review of the running site, then milestone 10.
 
 ## Backlog (ranked)
 
-1. Reviewer agent on the running site, two roles; fix what it finds
-2. Milestone 9: known faults double-check, COPY.md and cut a fifth, phone layout, speed, reviewer
-3. Test the install commands from a zip in a fresh environment
-4. Milestone 10: README with new screenshots, REPORT.md
-5. Another round of the ten weakest things
+1. Second reviewer agent on a frozen copy of the site, two roles; fix what it finds
+2. Milestone 10: README with new screenshots, REPORT.md, milestone screenshots at three sizes
+3. Another round of the ten weakest things
 
 ## Done
 
@@ -30,7 +28,8 @@ Read `SPEC.md` first, then this file.
 | Milestone 3: Build in Simple mode with the live satellite | `eecbcab` |
 | Milestone 3 review: 12 findings fixed on Build. Engine: verdict, tested fix, random runs, what-if cases, compact flight data, demo builder | `3dfadca` |
 | Milestone 4: Three.js globe with the satellite, orbit, stations and data beam, tested against the old view | `495fe2d` |
-| Milestones 5 to 8: View's text, What if, seven detail sections, menus, install panel, old links, Advanced mode, browser tests for all of it | this commit |
+| Milestones 5 to 8: View's text, What if, seven detail sections, menus, install panel, old links, Advanced mode, browser tests for all of it | `514288b` |
+| Milestone 9, first half: 23 review findings fixed, a fifth of the text cut, phone layout | this commit |
 
 ## Blocked
 
@@ -101,3 +100,28 @@ How: everything is placed relative to the camera in double precision, and Earth 
 - Building the five demos takes about 30 minutes on 8 cores, so the publishing job may now take up to 3 hours before it gives up (it was 90 minutes).
 - Checks at this commit: 273 Python tests, 24 of 24 validation checks, 461 page tests, 21 browser tests. The install commands were run from a zip in a clean environment and flew a design.
 
+### Review after milestones 5 to 7, and what changed
+
+| Found | Changed |
+|---|---|
+| The imager's headline depended on where in its orbit the flight began | It now photographs 12 cities over three days and falls short from every starting point. The random runs also start anywhere in the orbit |
+| "A panel fails" looked fine, because the panel worked for the first 12 hours | It is out from the start |
+| What if did not change "What could go wrong?" or the lifetime | Both follow the choice, or say "As designed" |
+| 27 test runs had room to spare but only 12 counted as working | A run fails when more data is made than can be sent, not by what happens to be on board at the last moment |
+| Needed minus delivered did not equal the shortfall | One definition of delivered, and a test that it adds up |
+| A satellite facing the Sun seemed to spin at 6.9° a second, and its first attitude was arbitrary | Fixed in the engine. The guidance was reading back its own first jump |
+| "Lost in wiring and charging" was mostly unused power | Unused power has its own bar |
+| Battery 0, mass 0 or altitude 50 still got a rating | Every limit of the engine is checked while typing. No rating until the design can fly |
+| "abc" or 25:00 was silently changed back | It says so |
+| The first screen did not say what the site is | One line does, with a link to the other demos |
+| The globe was dark and Earth's shadow glowed | Brighter day side, grey shadow |
+| Phone: too much above the fold, switches far down | Smaller picture and readouts, switches and time bar under the globe |
+| "Meets the US rule" was a close call | It says when a quiet Sun would break it |
+| Smaller wording and axis faults | Fixed |
+
+### Decisions in this step
+
+- **The quick estimate corrects the size of the orbit.** Earth's bulge makes it swing by 9 km within each turn. Uncorrected, the estimate was minutes off after three days and missed 18% of the imager's photos. It is now within 5%.
+- **Failures in What if last the whole flight**, so their averages are not flattered by healthy hours.
+- **Wheel designs still start with a turn** from an arbitrary direction. That is real motion, simulated with real wheels.
+- **The text went from 5160 to about 4120 words.** `scripts/interface_text.py` counts them the same way before and after.

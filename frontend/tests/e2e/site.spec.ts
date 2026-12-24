@@ -62,7 +62,7 @@ test('What if shows the tested fix flying', async ({ page }) => {
   const head = page.locator('.say h2')
   await expect(head).toHaveClass('bad')
   await page.getByLabel('What if').selectOption('fix')
-  await expect(head).toHaveClass('good')
+  await expect(head).toHaveClass('good', { timeout: 20000 })  // the flight is a separate file
 })
 
 test('links from the earlier site still lead somewhere', async ({ page }) => {

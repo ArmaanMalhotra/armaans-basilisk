@@ -51,6 +51,8 @@ export function TimeChart({ label, lines, from, to, dark, refs = [], mark, unit,
     for (const l of lines) for (let i = near(l.t, from); i < l.t.length && l.t[i] <= to; i++) { a = Math.min(a, l.y[i]); b = Math.max(b, l.y[i]) }
     for (const r of refs) if (max === undefined) b = Math.max(b, r.y)
     if (!(b > a)) b = a + 1
+    const least = 0.02 * Math.max(Math.abs(a), Math.abs(b)) - (b - a)  // a value that hardly moves is drawn as nearly flat
+    if (least > 0 && min === undefined && max === undefined) { a -= least / 2; b += least / 2 }
     const pad = (b - a) * 0.06
     return [min ?? a - pad, max ?? b + pad]
   }, [lines, from, to, min, max])

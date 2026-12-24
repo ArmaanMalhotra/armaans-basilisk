@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { Attitude, Vec3 } from '../types'
 import { shape, unit, type Shape } from '../model/geometry'
 import type { Scenario } from '../types'
-import { COLOR } from './palette'
+import { COLOR, hideWhenLost } from './palette'
 import { SatelliteModel, type PartGroup } from './satellite'
 
 export const SUN: Vec3 = unit([-0.78, 0.5, 0.36])
@@ -79,6 +79,7 @@ export class BuildScene {
     this.r.toneMapping = THREE.ACESFilmicToneMapping
     this.r.toneMappingExposure = 1.15
     const el = this.r.domElement
+    hideWhenLost(el)
     el.style.display = 'block'; el.setAttribute('role', 'img'); el.tabIndex = -1
     host.append(el)
     this.scene.environment = studio(this.r)

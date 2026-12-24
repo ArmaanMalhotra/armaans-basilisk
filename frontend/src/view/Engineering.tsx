@@ -10,10 +10,10 @@ type Series = Record<string, { t_h: number[]; y: number[] }>
 const deg = (x: number) => `${sig(x)}°`
 /** The rest of the data, one graph per question an engineer might ask. */
 const GRAPHS: { title: string; keys: (string | RegExp)[]; unit: (x: number) => string; names?: Record<string, string> }[] = [
-  { title: 'Power in and out of the battery', keys: ['net_power_W'], unit: (x) => (x < 0 ? `−${fmtPower(-x)}` : fmtPower(x)), names: { net_power_W: 'net power' } },
+  { title: 'Battery power, in and out', keys: ['net_power_W'], unit: (x) => (x < 0 ? `−${fmtPower(-x)}` : fmtPower(x)), names: { net_power_W: 'net power' } },
   { title: 'Power from each panel', keys: [/^panel:/], unit: fmtPower },
-  { title: 'Power lost, and power asked for but not given', keys: ['losses_W', 'unserved_W'], unit: fmtPower, names: { losses_W: 'lost', unserved_W: 'not given' } },
-  { title: 'Aimed side: angle to the Sun and to straight down', keys: ['pointing_axis_sun_angle_deg', 'pointing_axis_nadir_angle_deg'], unit: deg, names: { pointing_axis_sun_angle_deg: 'to the Sun', pointing_axis_nadir_angle_deg: 'to straight down' } },
+  { title: 'Power lost, and power not given', keys: ['losses_W', 'unserved_W'], unit: fmtPower, names: { losses_W: 'lost', unserved_W: 'not given' } },
+  { title: 'Aimed side: angle to Sun and Earth', keys: ['pointing_axis_sun_angle_deg', 'pointing_axis_nadir_angle_deg'], unit: deg, names: { pointing_axis_sun_angle_deg: 'to the Sun', pointing_axis_nadir_angle_deg: 'to Earth' } },
   { title: 'Turn rate', keys: ['body_rate_deg_s'], unit: (x) => `${sig(x)}°/s`, names: { body_rate_deg_s: 'turn rate' } },
   { title: 'Altitude', keys: ['altitude_km'], unit: (x) => `${sig(x, 4)} km`, names: { altitude_km: 'altitude' } },
   { title: 'Sun angle to the orbit (beta angle)', keys: ['beta_angle_deg'], unit: deg, names: { beta_angle_deg: 'beta angle' } },
@@ -31,7 +31,7 @@ export function Engineering({ run, source, clock, from, to, dark, alt }: { run: 
   return (
     <details className="fold" onToggle={(e) => setOpen(e.currentTarget.open)}><summary>All engineering data</summary>
       {open && <>
-        {alt && <p className="hint">These graphs show the original design. The tables follow the choice under What if.</p>}
+        {alt && <p className="hint">The graphs show the original design.</p>}
         {bad ? <p>The data could not be loaded.</p> : !s ? <p className="hint">Loading…</p> : <div className="many">{graphs.map((g) => {
           // panels that do exactly the same are drawn once
           const uniq: Line[] = []
@@ -40,10 +40,17 @@ export function Engineering({ run, source, clock, from, to, dark, alt }: { run: 
         })}</div>}
         <Passes run={run} clock={clock} />
         <Table title="Time in shadow" head={['Starts', 'Lasts, min']} rows={run.eclipses.map((e) => ({ t: e.start_s, cells: [missionTime(e.start_s), sig(e.duration_s / 60)] }))} clock={clock} />
-        <Table title="Summary" head={['Value', 'Result']} rows={Object.entries(run.summary).filter(([, v]) => typeof v === 'number' || typeof v === 'boolean').map(([k, v]) => ({ cells: [k.replace(/_/g, ' '), typeof v === 'boolean' ? (v ? 'yes' : 'no') : sig(v as number, 4)] }))} clock={clock} />
+        <Table title="Summary" head={['Value', 'Result']} rows={Object.entries(run.summary).filter(([, v]) => typeof v === 'number' || typeof v === 'boolean').map(([k, v]) => ({ cells: [words(k), typeof v === 'boolean' ? (v ? 'yes' : 'no') : sig(v as number, 4)] }))} clock={clock} />
       </>}
     </details>
   )
+}
+const UNITS: [RegExp, string][] = [[/_MB_per_day$/, 'MB a day'], [/_Wh$/, 'Wh'], [/_W$/, 'W'], [/_MB$/, 'MB'], [/_kbps$/, 'kbit/s'], [/_km$/, 'km'], [/_dB$/, 'dB'], [/_deg(_\w+)?$/, '°'], [/_hours(_p\d+)?$/, 'h'], [/_min(utes)?(_total)?$/, 'min'], [/_utc_s$|_s$/, 's'], [/_fraction(_\w+)?$/, 'as a share of 1']]
+/** min_soc_utc_s → Min charge at, s */
+function words(k: string): string {
+  const u = UNITS.find(([r]) => r.test(k) && k !== 'min_soc'), t = (/_utc_s$/.test(k) || k.endsWith('soc_s') || k.endsWith('dip_s') ? k.replace(/(_utc)?_s$/, '_happens_at') : u ? k.replace(/_(MB_per_day|Wh|W|MB|kbps|km|dB|hours|min|minutes|fraction|s)$/, '').replace(/_deg(?=_|$)|_hours(?=_)|_minutes(?=_)|_fraction(?=_)/, '') : k)
+    .replace(/_/g, ' ').replace(/\bsoc\b/g, 'charge').replace(/\bavg\b/g, 'average').replace(/\bmin\b/g, 'lowest').replace(/\bmax\b/g, 'highest').replace(/\bp(\d\d)\b/g, '($1% are below this)')
+  return `${t[0].toUpperCase()}${t.slice(1)}${u ? `, ${u[1]}` : ''}`
 }
 function Passes({ run, clock }: { run: RunMeta; clock: Clock }) {
   const all = run.passes.filter((p) => !p.unavailable), row = (p: (typeof all)[number]) => ({ t: p.aos_s, cells: [p.station, missionTime(p.aos_s), sig(p.duration_s / 60), `${Math.round(p.max_elevation_deg)}°`, p.data_MB ? fmtData(p.data_MB) : '–'] }), kind = (k: string) => all.filter((p) => (p.kind ?? 'station') === k)

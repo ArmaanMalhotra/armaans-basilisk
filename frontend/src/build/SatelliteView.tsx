@@ -31,7 +31,7 @@ export function SatelliteView({ design, focus, turnTo, onPick, onHover }: { desi
   return (
     <div className="scene" aria-label={describe(design)}>
       <div className="canvas" ref={host} />
-      {state === 'off' && <p className="no3d">This browser cannot show 3D graphics, so there is no picture. Everything else works.</p>}
+      {state === 'off' && <p className="no3d">This browser cannot show 3D graphics. Everything else works.</p>}
     </div>
   )
 }

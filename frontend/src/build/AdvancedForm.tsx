@@ -5,19 +5,20 @@ import { bodyDims, isPayload, sideOf, SIDES } from '../model/geometry'
 import { getPath } from '../model/scenario'
 import { problems } from '../model/simple'
 import { clock, readClock, sig } from '../format'
-import { Label, Quantity } from '../ui/controls'
+import { Label, Quantity, refused } from '../ui/controls'
 import { PlacePicker } from '../ui/PlacePicker'
 
 type Change = (s: Scenario) => void
 const num = (t: string) => Number(t.trim().replace(',', '.').replace('−', '-'))
 
 /** A box that keeps what is being typed until it makes sense. */
-function Box({ value, onChange, label, placeholder, unit, mono, wide }: { value: string; onChange: (t: string) => void; label: string; placeholder?: string; unit?: string; mono?: boolean; wide?: boolean }) {
-  const [text, setText] = useState<string | null>(null)
-  return <span className={`numbox${wide ? ' wide' : ''}${mono ? ' mono' : ''}`}><input aria-label={label} value={text ?? value} placeholder={placeholder} spellCheck={false} onChange={(e) => { setText(e.target.value); onChange(e.target.value) }} onBlur={() => setText(null)} onKeyDown={(e) => { if (e.key === 'Enter') setText(null) }} />{unit && <em>{unit}</em>}</span>
+function Box({ value, onChange, label, placeholder, unit, mono, wide }: { value: string; onChange: (t: string) => boolean | void; label: string; placeholder?: string; unit?: string; mono?: boolean; wide?: boolean }) {
+  const [text, setText] = useState<string | null>(null), [bad, setBad] = useState(false), [no, setNo] = useState<string | null>(null)
+  const done = () => { if (bad && text?.trim()) setNo(refused(text, value || 'what it was')); setBad(false); setText(null) }
+  return <><span className={`numbox${wide ? ' wide' : ''}${mono ? ' mono' : ''}`}><input aria-label={label} value={text ?? value} placeholder={placeholder} spellCheck={false} aria-invalid={!!no || undefined} onChange={(e) => { setText(e.target.value); setNo(null); setBad(onChange(e.target.value) === false) }} onBlur={done} onKeyDown={(e) => { if (e.key === 'Enter') done() }} />{unit && <em>{unit}</em>}</span>{no && <span className="refused" role="alert">{no}</span>}</>
 }
 function Numbers({ value, labels, unit, onChange }: { value: number[]; labels: string[]; unit?: string; onChange: (v: number[]) => void }) {
-  return <span className="three">{value.map((x, i) => <Box key={i} label={labels[i]} value={String(Number(x.toPrecision(9)))} onChange={(t) => { const v = num(t); if (t.trim() && Number.isFinite(v)) onChange(value.map((y, j) => (j === i ? v : y))) }} />)}{unit && <em>{unit}</em>}</span>
+  return <span className="three">{value.map((x, i) => <Box key={i} label={labels[i]} value={String(Number(x.toPrecision(9)))} onChange={(t) => { const v = num(t); if (!t.trim() || !Number.isFinite(v)) return false; onChange(value.map((y, j) => (j === i ? v : y))) }} />)}{unit && <em>{unit}</em>}</span>
 }
 const Tick = ({ on, onChange, children }: { on: boolean; onChange: (v: boolean) => void; children: ReactNode }) => <label className="tick"><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} /><span>{children}</span></label>
 
@@ -50,7 +51,7 @@ function Field({ e, path, s, onChange }: { e: Setting; path: string; s: Scenario
     }
     case 'stations': return row(<span className="ticks">{s.ground_stations.map((g) => { const on = !v || v.includes(g.name); return <Tick key={g.name} on={on} onChange={(x) => { const now = s.ground_stations.map((q) => q.name).filter((n) => (n === g.name ? x : !v || v.includes(n))); if (now.length) set(now.length === s.ground_stations.length ? null : now) }}>{g.name}</Tick> })}{!s.ground_stations.length && 'No stations yet'}</span>, null, true)
     case 'datetime': return row(<input id={id} type="datetime-local" step={1} value={new Date(v ?? s.simulation.start_utc).toISOString().slice(0, 19)} onChange={(x) => { const d = new Date(x.target.value + 'Z'); if (!Number.isNaN(+d) && d.getUTCFullYear() >= 1990 && d.getUTCFullYear() <= 2060) set(d.toISOString().replace('.000', '')) }} />)
-    case 'numbers': return row(<Box wide label={e.label} value={(v as number[]).join(', ')} onChange={(t) => { const xs = t.split(/[,;]\s*|\s+/).filter(Boolean).map(num); if (xs.length && xs.length <= 50 && xs.every(Number.isFinite)) set(xs) }} />)
+    case 'numbers': return row(<Box wide label={e.label} value={(v as number[]).join(', ')} onChange={(t) => { const xs = t.split(/[,;]\s*|\s+/).filter(Boolean).map(num); if (!xs.length || xs.length > 50 || !xs.every(Number.isFinite)) return false; set(xs) }} />)
     case 'axis': {
       const at = sideOf(v), free: Vec3 | null = v && !at ? v : null
       return row(<><select id={id} value={!v ? '' : at?.id ?? 'other'} onChange={(x) => { const t = x.target.value; set(t === '' ? null : t === 'other' ? [0, 0.5, 1] : SIDES.find((q) => q.id === t)!.v) }}>{e.nullable && <option value="">{BLANK[e.path] ?? 'Not set'}</option>}{SIDES.map((q) => <option key={q.id} value={q.id}>{q.label}</option>)}<option value="other">Another direction</option></select>
@@ -62,7 +63,7 @@ function Field({ e, path, s, onChange }: { e: Setting; path: string; s: Scenario
     }
     case 'inertia': {
       const m = v as Vec3[], auto = inertiaIsAuto(s), cross = m.some((r, i) => r.some((x, j) => i !== j && x !== 0))
-      return row(<><Numbers value={[0, 1, 2].map((i) => m[i][i])} unit={e.unit} labels={['About front', 'About left', 'About top']} onChange={(x) => set(m.map((r, i) => r.map((y, j) => (i === j ? x[i] : y))))} />{auto && !cross ? <span className="value dim">Worked out from size and mass</span> : <button type="button" className="link" onClick={() => onChange(autoInertia(s))}>Work it out from size and mass</button>}</>, cross && 'The cross terms from your file are kept.', true)
+      return row(<><Numbers value={[0, 1, 2].map((i) => m[i][i])} unit={e.unit} labels={['About front', 'About left', 'About top']} onChange={(x) => set(m.map((r, i) => r.map((y, j) => (i === j ? x[i] : y))))} />{auto && !cross ? <span className="value dim">Worked out</span> : <button type="button" className="link" onClick={() => onChange(autoInertia(s))}>Work it out</button>}</>, cross && 'Cross terms are kept.', true)
     }
   }
   // ---- numbers
@@ -76,7 +77,7 @@ function Field({ e, path, s, onChange }: { e: Setting; path: string; s: Scenario
     return <div data-path={e.path}><Quantity label={e.label} eng={eng} tip={e.help} unit={u} value={v * scale} min={lo} max={hi} log={log} step={log ? undefined : (e.step ?? 0) * scale || undefined} floor={lo < 0 ? -Infinity : 0} onChange={write} note={off} /></div>
   }
   return <div className="field" data-path={e.path}><Label eng={eng} tip={e.help}>{e.label}</Label><div className="input"><Box label={e.label} unit={u} placeholder={EMPTY[e.path] ?? 'blank'} value={v === null || v === undefined ? '' : String(Number((v * scale).toPrecision(7)))}
-    onChange={(t) => { if (!t.trim()) { if (blank) set(null); return } const x = num(t); if (Number.isFinite(x) && (x >= 0 || (lo ?? -1) < 0)) write(x) }} /></div>{off && <p className="note">{off}</p>}</div>
+    onChange={(t) => { if (!t.trim()) { if (blank) set(null); return } const x = num(t); if (!Number.isFinite(x) || (x < 0 && (lo ?? -1) >= 0)) return false; write(x) }} /></div>{off && <p className="note">{off}</p>}</div>
 }
 
 /** A short list: one line per item, one open at a time. */

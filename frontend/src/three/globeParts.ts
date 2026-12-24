@@ -44,7 +44,7 @@ export class Earth {
           vec3 glow = side * rim * uGlow * (0.34 * exp(-max(0.0, near - 1.0) / 0.006) + 0.07 * exp(-max(0.0, near - 1.0) / 0.03)) * (0.12 + 0.88 * sunny);
           vec3 n = normalize(o + (-b - sqrt(max(q, 0.0))) * d);
           float day = smoothstep(-0.10, 0.16, dot(n, uSun)), high = max(0.0, dot(n, uSun)), graze = pow(1.0 - max(0.0, -dot(n, d)), 3.5);
-          vec3 ground = mix(vec3(0.0016, 0.0022, 0.0034), vec3(0.0055, 0.0095, 0.0175) + 0.0035 * high, day) + rim * graze * (0.02 + 0.20 * day);
+          vec3 ground = mix(vec3(0.0016, 0.0022, 0.0034), vec3(0.0095, 0.0175, 0.0340) + vec3(0.0150, 0.0260, 0.0480) * high, day) + rim * graze * (0.02 + 0.20 * day);
           vec3 col = mix(vec3(0.0018, 0.0024, 0.0033) + glow, ground, cover);
           gl_FragColor = vec4(col, uAlpha * max(cover, uGlow));
           #include <colorspace_fragment>

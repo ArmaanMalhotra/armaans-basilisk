@@ -6,8 +6,8 @@ import { engineUrl, get, post } from '../api'
 export type ProblemId = 'flat' | 'low' | 'draining' | 'loses_data' | 'backlog' | 'idle' | 'no_contact' | 'long_gap' | 'falls_early' | 'stays_long' | 'ok'
 export interface Problem { id: ProblemId; [k: string]: any }
 export interface Fix { none?: boolean; lever: 'area' | 'wings' | 'load' | 'battery' | 'speed' | 'station' | 'payload_rate' | 'storage' | 'altitude'; from: number | null; to: number | string; name: string | null; tried: number; summary: Record<string, any>; scenario: Scenario }
-export interface Chance { runs: number; worked: number; errors: number; range95: [number, number]; about: 'data' | 'power'; drivers: { parameter: string; rho: number }[]; dispersions: { parameter: string; distribution?: string; sigma?: number; low?: number; high?: number }[]; lowest: number[]; spare: number[] }
-export interface Case { id: 'fix' | 'panel' | 'station'; what: string | null; start_h?: number; only?: boolean; run_id: string; problem: Problem }
+export interface Chance { runs: number; worked: number; errors: number; range95: [number, number]; about: 'data' | 'power' | 'battery'; drivers: { parameter: string; rho: number }[]; dispersions: { parameter: string; distribution?: string; sigma?: number; low?: number; high?: number }[]; lowest: number[]; spare: number[] }
+export interface Case { id: 'fix' | 'panel' | 'station'; what: string | null; start_h?: number; only?: boolean; run_id: string; problem: Problem; lifetime?: Life | null }
 export interface Row { name: string; group: string; why: string; ok: boolean; lowest: number | null; margin_W: number | null; made: number | null; room: number | null; failed: string[] }
 export interface Life { years: Record<'weak' | 'average' | 'strong', number>; capped: Record<'weak' | 'average' | 'strong', boolean>; mission_years: number; history: any; max_altitude_km: number | null; start_year: number }
 export interface Study {
@@ -27,7 +27,7 @@ export interface Source {
   /** Saved files on the website have fewer rows. */
   thin: boolean
 }
-const file = async <T>(p: string): Promise<T> => { const r = await fetch(p); if (!r.ok) throw new Error('This saved result could not be loaded. Check your connection and try again.'); return r.json() }
+const file = async <T>(p: string): Promise<T> => { const r = await fetch(p); if (!r.ok) throw new Error('This result could not be loaded. Check your connection.'); return r.json() }
 
 export const saved = (demo: string): Source => {
   const at = `demo/${demo}/`

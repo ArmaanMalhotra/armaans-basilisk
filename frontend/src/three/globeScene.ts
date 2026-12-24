@@ -5,7 +5,7 @@ import { shape, type Shape } from '../model/geometry'
 import { Flight, RE, elevation, ground, upAt } from '../model/flight'
 import { studio } from './buildScene'
 import { Earth, Ribbon, eye, veil, type Stop } from './globeParts'
-import { COLOR } from './palette'
+import { COLOR, hideWhenLost } from './palette'
 import { SatelliteModel } from './satellite'
 
 export interface Layers { data: boolean; solar: boolean; camera: boolean; shadow: boolean }
@@ -40,7 +40,7 @@ export class GlobeScene {
   private rays = new Ribbon(16, { width: 1.6, pulses: 3, depth: true }); private rings = new Ribbon(600, { width: 1.5, behind: 0 }); private look = new Ribbon(4, { width: 1.5, depth: true })
   private beam = veil(0.02, 1, COLOR.data, { from: 0.3, to: 0.015, edge: 0.45, depth: true })
   private sight = veil(0.02, 1, '#ffffff', { from: 0.22, to: 0.05, edge: 0.5, depth: true })
-  private umbra = veil(1, 1, '#5b74b8', { from: 0.34, to: 0, edge: 0.8 })
+  private umbra = veil(1, 1, '#6d7686', { from: 0.2, to: 0, edge: 0.97 })
   private flight: Flight | null = null
   private design: Scenario | null = null
   private sh: Shape | null = null
@@ -67,6 +67,7 @@ export class GlobeScene {
     this.lines.add(this.umbra, this.rings.mesh, this.orbit.mesh)
     this.front.add(this.beam, this.sight, this.halo.mesh, this.link.mesh, this.rays.mesh, this.look.mesh)
     this.model.matte = true
+    hideWhenLost(this.r.domElement)
     this.controls(this.r.domElement)
     this.ro = new ResizeObserver(() => this.size()); this.ro.observe(host); this.size()
     const loop = (now: number) => {

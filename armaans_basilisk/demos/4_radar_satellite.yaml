@@ -1,6 +1,6 @@
 schema_version: 1.0.0
 name: 100 kg radar satellite
-description: It wants to run its radar over the whole daylight side. The fixed panels cannot keep up. Illustrative numbers.
+description: Runs its radar over the whole daylight side, more than its panels can feed. Illustrative numbers.
 simulation: {start_utc: '2027-06-21T00:00:00Z', duration_hours: 48, step_s: 10}
 environment: {gravity: j2, sun_gravity: true, moon_gravity: true, drag: true, drag_coefficient: 2.2, drag_area_m2: 3.6}
 orbit: {type: sun_synchronous, altitude_km: 570, ltan_hours: 10.5}

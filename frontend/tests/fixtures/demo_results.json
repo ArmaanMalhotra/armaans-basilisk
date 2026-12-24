@@ -3,10 +3,10 @@
   "scenario": {
    "schema_version": "1.0.0",
    "name": "6U Earth imager",
-   "description": "Photographs eight places in daylight. It collects more than its radio can send. Illustrative numbers.",
+   "description": "Photographs a dozen cities by day, more than its radio can send. Illustrative numbers.",
    "simulation": {
     "start_utc": "2027-06-21T00:00:00Z",
-    "duration_hours": 48.0,
+    "duration_hours": 72.0,
     "step_s": 10.0,
     "output_step_s": null
    },
@@ -143,7 +143,7 @@
       "power_W": 6.0,
       "when": "target_access",
       "min_soc": 0.0,
-      "data_rate_kbps": 100000.0,
+      "data_rate_kbps": 60000.0,
       "payload_type": "camera",
       "mounted_on_body": [
        0.0,
@@ -267,6 +267,38 @@
      "alt_m": 0.0,
      "min_elevation_deg": 45.0,
      "min_sun_elevation_deg": 15.0
+    },
+    {
+     "name": "Cairo",
+     "lat_deg": 30.04,
+     "lon_deg": 31.24,
+     "alt_m": 0.0,
+     "min_elevation_deg": 45.0,
+     "min_sun_elevation_deg": 15.0
+    },
+    {
+     "name": "Sydney",
+     "lat_deg": -33.87,
+     "lon_deg": 151.21,
+     "alt_m": 0.0,
+     "min_elevation_deg": 45.0,
+     "min_sun_elevation_deg": 15.0
+    },
+    {
+     "name": "Mexico City",
+     "lat_deg": 19.43,
+     "lon_deg": -99.13,
+     "alt_m": 0.0,
+     "min_elevation_deg": 45.0,
+     "min_sun_elevation_deg": 15.0
+    },
+    {
+     "name": "Lagos",
+     "lat_deg": 6.52,
+     "lon_deg": 3.38,
+     "alt_m": 0.0,
+     "min_elevation_deg": 45.0,
+     "min_sun_elevation_deg": 15.0
     }
    ],
    "failures": [],
@@ -288,15 +320,15 @@
    }
   },
   "summary": {
-   "orbit_avg_generated_W": 30.961,
-   "orbit_avg_consumed_W": 9.633,
-   "orbit_avg_losses_W": 7.923,
+   "orbit_avg_generated_W": 30.942,
+   "orbit_avg_consumed_W": 9.636,
+   "orbit_avg_losses_W": 7.914,
    "orbit_avg_unserved_W": 0.0,
-   "orbit_avg_margin_W": 13.405,
+   "orbit_avg_margin_W": 13.392,
    "min_soc": 0.8727,
    "max_eclipse_minutes": 34.66,
-   "data_generated_MB_per_day": 3760.8,
-   "downlink_capacity_MB_per_day": 2716.25,
+   "data_generated_MB_per_day": 3310.8,
+   "downlink_capacity_MB_per_day": 2680.833,
    "data_lost_MB": 0.0,
    "hours_without_power": 0.0
   }
@@ -305,7 +337,7 @@
   "scenario": {
    "schema_version": "1.0.0",
    "name": "3U laser link",
-   "description": "Inspired by UChicago's PULSE-A laser mission. The numbers are placeholders, not team data.",
+   "description": "Inspired by UChicago's PULSE-A. Placeholder numbers, not team data.",
    "simulation": {
     "start_utc": "2027-03-21T00:00:00Z",
     "duration_hours": 48.0,
@@ -508,11 +540,11 @@
    }
   },
   "summary": {
-   "orbit_avg_generated_W": 14.425,
+   "orbit_avg_generated_W": 14.426,
    "orbit_avg_consumed_W": 5.814,
    "orbit_avg_losses_W": 3.585,
    "orbit_avg_unserved_W": 0.0,
-   "orbit_avg_margin_W": 5.026,
+   "orbit_avg_margin_W": 5.027,
    "min_soc": 0.7,
    "max_eclipse_minutes": 34.67,
    "data_generated_MB_per_day": 1.08,
@@ -525,7 +557,7 @@
   "scenario": {
    "schema_version": "1.0.0",
    "name": "3U tumbling after launch",
-   "description": "Just released from the rocket and spinning. Can it stay alive until someone takes control? Illustrative numbers.",
+   "description": "Just released and spinning. Can it stay alive until someone takes control? Illustrative numbers.",
    "simulation": {
     "start_utc": "2027-03-21T00:00:00Z",
     "duration_hours": 24.0,
@@ -755,7 +787,7 @@
   "scenario": {
    "schema_version": "1.0.0",
    "name": "100 kg radar satellite",
-   "description": "It wants to run its radar over the whole daylight side. The fixed panels cannot keep up. Illustrative numbers.",
+   "description": "Runs its radar over the whole daylight side, more than its panels can feed. Illustrative numbers.",
    "simulation": {
     "start_utc": "2027-06-21T00:00:00Z",
     "duration_hours": 48.0,
@@ -956,11 +988,11 @@
    }
   },
   "summary": {
-   "orbit_avg_generated_W": 646.627,
+   "orbit_avg_generated_W": 646.687,
    "orbit_avg_consumed_W": 524.598,
-   "orbit_avg_losses_W": 145.674,
+   "orbit_avg_losses_W": 145.686,
    "orbit_avg_unserved_W": 149.012,
-   "orbit_avg_margin_W": -182.209,
+   "orbit_avg_margin_W": -182.161,
    "min_soc": 0.0,
    "max_eclipse_minutes": 34.39,
    "data_generated_MB_per_day": 267554.306,
@@ -973,7 +1005,7 @@
   "scenario": {
    "schema_version": "1.0.0",
    "name": "3U with a flat battery",
-   "description": "A small radio relay that is always on, with cells on its body only. It cannot stay alive. Illustrative numbers.",
+   "description": "A radio relay that is always on, with cells on its body only. Illustrative numbers.",
    "simulation": {
     "start_utc": "2027-03-21T00:00:00Z",
     "duration_hours": 48.0,

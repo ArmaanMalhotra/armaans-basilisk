@@ -174,7 +174,8 @@ def _save_case(scenario_json: dict, case: str) -> dict:
 
     got = _run_job(scenario_json)
     sc = Scenario.model_validate(scenario_json)
-    return {"run_id": got["run_id"], "problem": insight.problem(sc, got["summary"], insight.lifetime(sc))}
+    life = insight.lifetime(sc)
+    return {"run_id": got["run_id"], "problem": insight.problem(sc, got["summary"], life), "lifetime": life}
 
 
 def _numbered(i: int, fn, args: tuple):

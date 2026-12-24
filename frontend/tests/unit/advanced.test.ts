@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { addTo, applies, edit, itemApplies, LISTS, MENUS, realPath, removeFrom, SETTINGS, summary } from '../../src/model/advanced'
 import { clone, getPath, sameDesign } from '../../src/model/scenario'
 import { problems, readSimple, writeSimple, type SimpleKey } from '../../src/model/simple'
+import { readClock } from '../../src/format'
 import { writeFileSync } from 'node:fs'
 import type { Scenario, Vec3 } from '../../src/types'
 import { demo, demos, olds } from './helpers'
@@ -106,4 +107,25 @@ describe('Advanced', () => {
     }
     writeFileSync(process.env.WRITE_EDITS!, JSON.stringify(out))
   })
+})
+
+describe('Impossible numbers', () => {
+  const LIMITS = SETTINGS as unknown as { path: string; gt?: number; ge?: number; le?: number; lt?: number }[]
+  it.each(all)('%s: every number outside the engine’s limits is caught before flying', (_n, s) => {
+    let tried = 0
+    for (const { e, path } of places(s)) {
+      const l = LIMITS.find((x) => x.path === e.path)!, v = getPath(s, path)
+      if (typeof v !== 'number') continue
+      for (const bad of [l.gt, l.ge === undefined ? undefined : l.ge - 1, l.lt, l.le === undefined ? undefined : l.le * 2 + 1, NaN]) if (bad !== undefined) { const t = edit(s, path, bad); if (Object.is(getPath(t, path), bad)) { expect(problems(t).length, `${path} = ${bad}`).toBeGreaterThan(0); tried++ } }
+    }
+    expect(tried).toBeGreaterThan(50)
+  })
+  it('the four a visitor is most likely to try', () => {
+    const s = demo(1), say = (path: string, v: number) => problems(edit(s, path, v)).map((p) => p.text).join(' ')
+    expect(say('spacecraft.battery.capacity_Wh', 0)).toBe('Battery size must be more than 0 Wh.')
+    expect(say('spacecraft.mass_kg', 0)).toContain('Mass must be more than 0 kg.')
+    expect(say('simulation.duration_hours', 0)).toContain('must be more than 0 h.')
+    expect(say('orbit.altitude_km', 50)).toContain('Below 150 km')
+  })
+  it('clock times that do not exist are refused', () => { expect(readClock('10:30')).toBe(10.5); expect(readClock('24:00')).toBe(24); for (const t of ['25:00', '10:75', 'noon', '', '-3']) expect(readClock(t), t).toBeNaN() })
 })

@@ -238,3 +238,64 @@ def _wait(get, seconds=60):
             return x
         time.sleep(0.3)
     raise AssertionError("took too long")
+
+
+# ------------------------------------------------------------------ found by the reviewer of the running site
+def test_the_attitude_is_right_from_the_first_instant():
+    """The guidance used to need one step, so the first row was an arbitrary attitude, and its jump stayed on as a false turn rate."""
+    from armaans_basilisk.engine import mrp_to_dcm, run_scenario
+
+    for n in (1, 2, 4, 5):
+        r = run_scenario(demo(n, 1.0))
+        S = r.series
+        C = mrp_to_dcm(S["sigma_BN"])
+        turn = np.degrees(np.arccos(np.clip((np.einsum("nij,nij->n", C[1:], C[:-1]) - 1) / 2, -1, 1))) / np.diff(r.t)
+        assert turn[0] < 0.2, n
+        assert np.abs(turn[:60] - S["body_rate_deg_s"][1:61]).max() < 0.02, n
+        if n in (1, 2):
+            assert S["pointing_axis_sun_angle_deg"][0] < 0.05
+
+
+def test_the_power_numbers_add_up():
+    """Power to spare is what the panels deliver less what is needed, and every watt made is used, lost, stored or unused."""
+    from armaans_basilisk.engine import run_scenario
+
+    for n in (2, 3, 4, 5):
+        sc = demo(n, 24)
+        r = run_scenario(sc)
+        s = r.summary
+        assert s["orbit_avg_margin_W"] == pytest.approx(s["orbit_avg_delivered_W"] - s["orbit_avg_consumed_W"] - s["orbit_avg_unserved_W"], abs=0.01)
+        whole = r.t <= r.t[0] + int(s["orbits_simulated"]) * s["orbit_period_min"] * 60
+        Wh = r.series["battery_Wh"][whole]
+        stored = (Wh[-1] - Wh[0]) / (r.t[whole][-1] / 3600)
+        out = s["orbit_avg_consumed_W"] + s["orbit_avg_losses_taken_W"] + s["orbit_avg_unused_W"] + stored
+        assert s["orbit_avg_generated_W"] == pytest.approx(out, rel=0.01), n
+
+
+def test_runs_that_worked_are_the_ones_with_room_to_spare():
+    """The count above the graph and the bars in it must tell the same story."""
+    from armaans_basilisk import montecarlo
+
+    for what, m in (("backlog", {"data_generated_MB_per_day": 100.0, "downlink_capacity_MB_per_day": 90.0}), ("draining", {"orbit_avg_margin_W": -0.1}),
+                    ("low", {"min_soc": 0.1, "battery_alarm": True}), ("ok", {})):
+        s = {**FINE, **m, "data_backlog_growing": m.get("data_generated_MB_per_day", 0) > 90}
+        sc = insight.with_spreads(demo(1), 2)
+        case = {"params": {d.parameter: 1.0 for d in sc.monte_carlo.dispersions}, "metrics": s, "worked": montecarlo.worked(s)}
+        got = insight.chance(sc, [case, dict(case)], what)
+        assert (got["worked"] == 2) == (got["spare"][0] >= 0) == (what == "ok"), what
+
+
+def test_the_imager_falls_short_wherever_it_starts():
+    """Its headline must not depend on where in the orbit the flight happens to begin."""
+    for start in (0, 90, 180, 270):
+        s = insight.try_design(insight._with(demo(1), lambda d: d["orbit"].update(true_anomaly_deg=start)).model_dump(mode="json"))
+        assert s["data_generated_MB_per_day"] > 1.05 * s["downlink_capacity_MB_per_day"], start
+
+
+def test_failures_are_out_for_the_whole_flight():
+    sc = demo(2, 24)
+    from armaans_basilisk.engine import run_scenario
+
+    s = run_scenario(sc, light=True).summary
+    for c in insight.failures(sc, s):
+        assert c["start_h"] == 0 and c["scenario"]["failures"][-1]["start_hours"] == 0

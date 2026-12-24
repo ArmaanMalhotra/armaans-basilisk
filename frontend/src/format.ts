@@ -28,5 +28,5 @@ export const fmtPct = (x: number) => `${Math.round(x * 100)}%`
 /** 13.5 → 13:30 */
 export const clock = (h: number) => { const m = Math.round(((h % 24) + 24) % 24 * 60) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}` }
 /** 13:30 or 13.5 → 13.5 */
-export const readClock = (t: string) => { const m = t.match(/^\s*(\d{1,2})(?::(\d{1,2}))?\s*$/); return m ? Number(m[1]) % 24 + Number(m[2] ?? 0) / 60 : Number(t) }
+export const readClock = (t: string) => { const m = t.match(/^\s*(\d{1,2})(?::(\d{1,2}))?\s*$/); const h = m ? Number(m[1]) + Number(m[2] ?? 0) / 60 : t.trim() ? Number(t) : NaN; return h >= 0 && h <= 24 && !(Number(m?.[2] ?? 0) > 59) ? h : NaN }
 export const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`
