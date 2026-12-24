@@ -46,6 +46,7 @@ spacecraft:
     capacity_Wh: 77
     initial_soc: 0.85
     min_soc_alarm: 0.35
+  power_losses: {array_to_bus: 0.85, battery_charge: 0.875, battery_discharge: 0.875}  # SMAD direct energy transfer
   comms:
     enabled: true
     downlink_rate_kbps: 2000

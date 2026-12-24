@@ -12,6 +12,7 @@ const ROWS: [string, string, number, 'higher' | 'lower' | null][] = [
   ['hours_below_alarm', 'Hours below alarm', 2, 'lower'],
   ['orbit_avg_generated_W', 'Orbit-avg generated (W)', 2, 'higher'],
   ['orbit_avg_consumed_W', 'Orbit-avg consumed (W)', 2, 'lower'],
+  ['orbit_avg_losses_W', 'Orbit-avg losses (W)', 2, 'lower'],
   ['orbit_avg_margin_W', 'Orbit-avg margin (W)', 2, 'higher'],
   ['eclipse_fraction', 'Eclipse fraction', 3, null],
   ['max_eclipse_minutes', 'Longest eclipse (min)', 1, null],
@@ -49,7 +50,7 @@ export default function Compare({ ids }: { ids: string[] }) {
   const sel = ids.map((id) => metas[id]).filter(Boolean)
   const overlay = (key: string, title: string, unit: string) => {
     const data = ids.filter((id) => series[id]?.[key]).map((id, i) => ({
-      x: series[id][key].t_h, y: series[id][key].y, type: 'scattergl', mode: 'lines', name: metas[id]?.scenario.name ?? id, line: { color: COLORS[i], width: 1.6 },
+      x: series[id][key].t_h, y: series[id][key].y, type: 'scatter', mode: 'lines', name: metas[id]?.scenario.name ?? id, line: { color: COLORS[i], width: 1.6 },
     }))
     if (!data.length) return null
     return <div className="card"><h3>{title}</h3><Plot data={data as any} layout={{ xaxis: { title: { text: 'hours' } }, yaxis: { title: { text: unit } }, legend: { orientation: 'h', y: 1.15 } }} /></div>

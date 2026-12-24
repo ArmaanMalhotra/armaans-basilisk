@@ -4,7 +4,7 @@ Three layers:
   1. Translation - our scenario compiler reproduces a hand-written reference Basilisk script.
   2. Physics vs independent answers - analytic two-body / J2 theory, and Skyfield (an independent
      astronomy library with its own JPL ephemeris and WGS84 Earth) for the Sun, eclipses and passes.
-  3. Internal consistency - energy balance, pointing laws, load switching, Monte Carlo repeatability,
+  3. Internal consistency - energy balance, pointing laws and turns, load switching, Monte Carlo repeatability,
      export round trips.
 
 `run_all()` writes armaans_basilisk/validation_report.json (shown in the app) and validation/REPORT.md.
@@ -16,14 +16,17 @@ import json
 import math
 import os
 import time
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
+import yaml
 
 from . import __version__
 from .compiler import MU_EARTH, R_EARTH
 from .engine import run_scenario
+from .geodesy import geodetic_to_ecef
 from .schema import Scenario
 
 PKG = Path(__file__).parent
@@ -295,49 +298,50 @@ def check_eclipse(quick=False):
                   "Independent conical shadow geometry using Skyfield's JPL DE421 Sun position (Basilisk uses DE430 + its own eclipse module).")
 
 
-def check_passes(quick=False):
-    hours = 24 if quick else 72
-    gs = {"name": "Chicago", "lat_deg": 41.789, "lon_deg": -87.600, "alt_m": 180, "min_elevation_deg": 10}
-    sc = _sc(simulation={"duration_hours": hours, "step_s": 1, "output_step_s": 1},
-             environment={"gravity": "j2"},
-             orbit={"type": "sun_synchronous", "altitude_km": 550, "ltan_hours": 10.5}, ground_stations=[gs])
-    r = run_scenario(sc)
-    from skyfield.api import wgs84
+PASS_SITES = [("Chicago", 41.789, -87.6, 180, 10), ("Svalbard", 78.23, 15.39, 450, 5), ("Quito", -0.2, -78.5, 2850, 5),
+              ("Punta Arenas", -52.9, -70.9, 30, 5), ("Hawaii", 19.8, 204.5, 0, 10), ("South Pole", -90.0, 0.0, 2800, 5)]
 
-    load, ts, eph = _skyfield()
-    t = ts.from_datetimes([r.start_utc + timedelta(seconds=float(x)) for x in r.t])
-    site = wgs84.latlon(gs["lat_deg"], gs["lon_deg"], elevation_m=gs["alt_m"])
-    gpos = site.at(t).position.m.T  # GCRS station position
-    # local vertical (geodetic) in GCRS: rotate the ITRS normal using Skyfield's frame
+
+def check_passes(quick=False):
+    """Pass tables and ground track at the app's default 10 s step, against Skyfield's ITRF Earth and WGS84 sites."""
     from skyfield.framelib import itrs
 
-    lat, lon = math.radians(gs["lat_deg"]), math.radians(gs["lon_deg"])
-    up_itrs = np.array([math.cos(lat) * math.cos(lon), math.cos(lat) * math.sin(lon), math.sin(lat)])
-    R = itrs.rotation_at(t)  # (3,3,n): GCRS -> ITRS
-    up = np.einsum("jin,j->ni", R, up_itrs)  # ITRS -> GCRS is the transpose
-    rel = r.series["r_eci_km"] * 1e3 - gpos
-    el = np.degrees(np.arcsin(np.sum(rel * up, axis=1) / np.linalg.norm(rel, axis=1)))
     from .engine import intervals_from_mask
 
-    ind = [(s, e) for s, e, cs, ce in intervals_from_mask(r.t, el >= 10, el, 10) if not (cs or ce)]
-    bsk = [(p["aos_s"], p["los_s"], p["max_elevation_deg"]) for p in r.passes if not p["truncated"]]
-    edge, maxel = [], []
-    for s0, e0 in ind:
-        best = min(bsk, key=lambda b: abs(b[0] - s0), default=None)
-        if best is None or abs(best[0] - s0) > 300:
-            continue
-        edge += [abs(best[0] - s0), abs(best[1] - e0)]
-        sel = (r.t >= s0) & (r.t <= e0)
-        maxel.append(abs(best[2] - el[sel].max()))
-    worst = max(edge) if edge else float("inf")
-    worst_el = max(maxel) if maxel else float("inf")
-    ok = abs(len(ind) - len(bsk)) <= 1 and worst < 30 and worst_el < 1.0
-    return _check("passes_vs_skyfield", f"Ground-station passes vs Skyfield/WGS84 ({hours} h, Chicago, 10 deg mask)", "passes", ok,
-                  f"{len(bsk)} Basilisk passes vs {len(ind)} independent; worst AOS/LOS difference {worst:.1f} s; "
-                  f"worst max-elevation difference {worst_el:.3f} deg",
-                  "pass count within 1 (grazing passes), AOS/LOS within 30 s, max elevation within 1 deg (spherical vs ellipsoidal Earth)",
-                  "Basilisk groundLocation (spherical Earth, IAU_EARTH rotation) vs Skyfield station on the WGS84 ellipsoid "
-                  "with IERS-based Earth rotation, using the same spacecraft positions.")
+    hours = 24 if quick else 48
+    sc = _sc(simulation={"duration_hours": hours, "step_s": 10, "output_step_s": 10}, environment={"gravity": "j2"},
+             orbit={"type": "sun_synchronous", "altitude_km": 550, "ltan_hours": 10.5},
+             ground_stations=[{"name": n, "lat_deg": la, "lon_deg": lo, "alt_m": h, "min_elevation_deg": m}
+                              for n, la, lo, h, m in PASS_SITES])
+    r = run_scenario(sc)
+    load, ts, _ = _skyfield()
+    t = ts.from_datetimes([r.start_utc + timedelta(seconds=float(x)) for x in r.t])
+    r_itrs = np.einsum("ijn,nj->ni", itrs.rotation_at(t), r.series["r_eci_km"] * 1e3)
+    track = float(np.max(np.linalg.norm(r_itrs - r.series["r_ecef_m"], axis=1)))
+    edge, maxel, n_ours, n_ref = [], [], 0, 0
+    for name, la, lo, h, mask in PASS_SITES:
+        a, o = math.radians(la), math.radians(lo)
+        up = np.array([math.cos(a) * math.cos(o), math.cos(a) * math.sin(o), math.sin(a)])
+        rel = r_itrs - geodetic_to_ecef(la, lo, h)
+        el = np.degrees(np.arcsin(rel @ up / np.linalg.norm(rel, axis=1)))
+        ref = [(s, e) for s, e, cs, ce in intervals_from_mask(r.t, el >= mask, el, mask) if not (cs or ce)]
+        ours = [p for p in r.passes if p["station"] == name and not p["truncated"]]
+        n_ours, n_ref = n_ours + len(ours), n_ref + len(ref)
+        for s0, e0 in ref:
+            best = min(ours, key=lambda p: abs(p["aos_s"] - s0), default=None)
+            if best is None or abs(best["aos_s"] - s0) > 300:
+                edge.append(float("inf"))
+                continue
+            edge += [abs(best["aos_s"] - s0), abs(best["los_s"] - e0)]
+            maxel.append(abs(best["max_elevation_deg"] - float(el[(r.t >= s0) & (r.t <= e0)].max())))
+    we, wm = max(edge, default=float("inf")), max(maxel, default=float("inf"))
+    ok = n_ours == n_ref and n_ref > 0 and we < 1.0 and wm < 0.1 and track < 1000
+    return _check("passes_vs_skyfield", f"Ground track and passes vs Skyfield/WGS84 ({hours} h, 6 sites from equator to pole)",
+                  "passes", ok, f"{n_ours} passes vs {n_ref} independent; worst AOS/LOS difference {we:.2f} s; worst "
+                  f"max-elevation difference {wm:.3f} deg; worst ground-track error {track:.0f} m",
+                  "same pass count, AOS/LOS within 1 s, max elevation within 0.1 deg, ground track within 1 km",
+                  "Same inertial trajectory seen from Skyfield's ITRF Earth rotation and WGS84 sites, vs Basilisk "
+                  "groundLocation with this app's WGS84 and Earth-rotation corrections, at the default 10 s step.")
 
 
 def check_solar_panel(quick=False):
@@ -377,6 +381,31 @@ def check_battery_balance(quick=False):
                   "Independent Euler integration of (generated - consumed) power, clamped to [0, capacity].")
 
 
+def check_power_losses(quick=False):
+    """Charge with conversion losses vs an independent step-by-step energy account."""
+    from .schema import TEXTBOOK_LOSSES
+
+    e = TEXTBOOK_LOSSES
+    r = run_scenario(_sc(simulation={"duration_hours": 6 if quick else 24, "step_s": 5, "output_step_s": 5},
+                         spacecraft={"attitude": {"mode": "sun_pointing", "pointing_axis_body": [0, 0, 1]},
+                                     "solar_panels": [{"name": "p", "normal_body": [0, 0, 1], "area_m2": 0.03, "efficiency": 0.28}],
+                                     "loads": [{"name": "bus", "power_W": 5.0}],
+                                     "battery": {"capacity_Wh": 200, "initial_soc": 0.5}, "power_losses": e}))
+    # by hand: sunlit energy goes to the loads first, the rest to the battery; in shadow the battery carries the loads
+    _, ts, eph = _skyfield()
+    t = ts.from_datetimes([r.start_utc + timedelta(seconds=float(x)) for x in r.t])
+    d = np.linalg.norm((eph["sun"] - eph["earth"]).at(t).position.m.T, axis=1)
+    sun_W = 1361.0 * (149597870693.0 / d) ** 2 * 0.03 * 0.28 * r.series["illumination"] * e["array_to_bus"]
+    surplus = np.clip(sun_W - 5.0, 0, None)
+    short = np.clip(5.0 - sun_W, 0, None)
+    wh = 100 + np.concatenate([[0], np.cumsum((surplus * e["battery_charge"] - short / e["battery_discharge"])[:-1] * np.diff(r.t))]) / 3600
+    diff = float(np.max(np.abs(wh - r.series["battery_Wh"])))
+    ideal = 100 + float(np.sum((r.series["generated_W"] - 5.0)[:-1] * np.diff(r.t))) / 3600
+    return _check("power_losses", "Battery charge with regulator and battery losses vs a hand calculation", "power", diff < 0.05,
+                  f"max difference {diff:.4f} Wh; the losses cost {ideal - wh[-1]:.1f} Wh over {r.t[-1] / 3600:.0f} h", "< 0.05 Wh",
+                  "Sunlight to the loads first, surplus into the battery, shortfall out of it, each with its efficiency. Sun distance from Skyfield.")
+
+
 def check_pointing(quick=False):
     h = 3 if quick else 12
     res = []
@@ -400,8 +429,7 @@ def check_pointing(quick=False):
                           ground_stations=[gs]))
     # station position in N from Basilisk's own Earth rotation: compare the body axis to the line of sight
     rE = r3.series["r_ecef_m"]
-    lat, lon = math.radians(gs["lat_deg"]), math.radians(gs["lon_deg"])
-    st_E = (R_EARTH + gs["alt_m"]) * np.array([math.cos(lat) * math.cos(lon), math.cos(lat) * math.sin(lon), math.sin(lat)])
+    st_E = geodetic_to_ecef(gs["lat_deg"], gs["lon_deg"], gs["alt_m"])
     los_E = st_E - rE
     los_E /= np.linalg.norm(los_E, axis=1)[:, None]
     q = r3.series["q_body_to_ecef_xyzw"]
@@ -546,22 +574,142 @@ def check_operations(quick=False):
     return out
 
 
+def check_pointing_plan(quick=False):
+    """Aim during turns, against Skyfield's Earth and WGS84 sites rather than the plan's own bookkeeping."""
+    from skyfield.framelib import itrs
+
+    from .engine import mrp_to_dcm
+    from .server import EXAMPLES
+
+    d = yaml.safe_load((EXAMPLES / "07_6u_sun_pointing_with_turns.yaml").read_text())
+    d["simulation"]["duration_hours"] = 12 if quick else 24
+    sc = Scenario.model_validate(d)
+    r = run_scenario(sc)
+    _, ts, _ = _skyfield()
+    t = ts.from_datetimes([r.start_utc + timedelta(seconds=float(x)) for x in r.t])
+    to_itrs = itrs.rotation_at(t)
+    BN = mrp_to_dcm(r.series["sigma_BN"])
+    axis_N = np.einsum("nji,j->ni", BN, np.array([0.0, 0.0, -1.0]))
+    sites = {p.name: geodetic_to_ecef(p.lat_deg, p.lon_deg, p.alt_m) for p in sc.targets}
+    worst, on, reach, n = 0.0, 0.0, 0.0, 0
+    for p in r.passes:
+        if p["kind"] != "target" or p["unavailable"]:
+            continue
+        for i in np.flatnonzero((r.t > p["aos_s"]) & (r.t < p["los_s"])):
+            los = sites[p["station"]] - to_itrs[:, :, i] @ (r.series["r_eci_km"][i] * 1e3)
+            ax = to_itrs[:, :, i] @ axis_N[i]
+            worst = max(worst, math.degrees(math.acos(min(1.0, float(ax @ los) / float(np.linalg.norm(los))))))
+        on, reach, n = on + p["aimed_s"], reach + p["duration_s"], n + 1
+    turn = np.degrees(np.arccos(np.clip((np.einsum("nij,nij->n", BN[2:], BN[1:-1]) - 1) / 2, -1, 1))) / np.diff(r.t)[1:]
+    ok = n > 0 and worst < 0.3 and turn.max() < 1.01 * sc.spacecraft.attitude.slew_rate_deg_s and on > 0.9 * reach
+    return _check("pointing_plan", "Pointing plan is on target for the whole access and keeps to the turn rate", "attitude", ok,
+                  f"{n} daylight targets: worst aim error {worst:.3f} deg, on target {on:.0f} of {reach:.0f} s; fastest turn "
+                  f"{turn.max():.2f} deg/s", "aim within 0.3 deg, on target over 90 % of the time in reach, turn rate within 1 % of the limit",
+                  "Camera axis from the recorded attitude vs the direction to WGS84 sites in Skyfield's ITRF Earth.")
+
+
+def check_daylight(quick=False):
+    """Sun elevation at imaging targets against Skyfield."""
+    from skyfield.api import wgs84
+
+    sc = _sc(simulation={"duration_hours": 24, "step_s": 10}, orbit={"type": "sun_synchronous", "altitude_km": 550, "ltan_hours": 10.5},
+             targets=[{"name": n, "lat_deg": la, "lon_deg": lo, "min_elevation_deg": 20} for n, la, lo in
+                      (("a", 41.9, -87.6), ("b", -23.5, -46.6), ("c", 60.0, 25.0), ("d", 1.3, 103.8))])
+    r = run_scenario(sc)
+    _, ts, eph = _skyfield()
+    err = []
+    for p in r.passes:
+        tg = next(x for x in sc.targets if x.name == p["station"])
+        when = ts.from_datetime(datetime.fromisoformat(p["max_el_utc"].replace("Z", "+00:00")))
+        alt, _, _ = (eph["earth"] + wgs84.latlon(tg.lat_deg, tg.lon_deg)).at(when).observe(eph["sun"]).apparent().altaz()
+        err.append(abs(alt.degrees - p["sun_elevation_deg"]))
+    return _check("target_sun_elevation", "Sun elevation at imaging targets vs Skyfield", "passes", len(err) > 5 and max(err) < 0.15,
+                  f"{len(err)} accesses; worst difference {max(err):.3f} deg", "within 0.15 deg (values are stored to 0.1 deg)",
+                  "Apparent Sun altitude from Skyfield (no refraction) at the moment of highest satellite elevation.")
+
+
+def check_link_budget(quick=False):
+    """Published AMSAT/IARU budget for NEUTRON-1, UHF downlink."""
+    from . import link
+    from .schema import RfLink
+
+    m = link.LinkModel(RfLink(
+        frequency_MHz=435.3, tx_power_W=0.43, tx_line_loss_dB=0.7044, tx_gain_dBi=2.15, antenna_beamwidth_deg=None,
+        tx_pointing_loss_dB=0.3, polarization_loss_dB=3.82, atmospheric_loss_dB=1.1, ionospheric_loss_dB=0.8, other_loss_dB=2.8,
+        implementation_loss_dB=0, station_g_over_t_dBK=18.15 - 2.785 - link.db(376), modes=[{"rate_kbps": 9.6, "required_ebn0_dB": 9.6}]))
+    cn0 = m.cn0(link.slant_range_m(400e3, 10), 10, None, None)
+    mg = m.margin(cn0, m.modes[0])
+    return _check("link_budget_neutron1", "RF link budget vs the published NEUTRON-1 budget", "comms", abs(cn0 - 58.8) < 0.1 and abs(mg - 9.3) < 0.1,
+                  f"C/N0 {cn0:.2f} dBHz (published 58.8), margin {mg:.2f} dB (published 9.3)", "within 0.1 dB, the published precision",
+                  "Same inputs as the AMSAT/IARU Annotated Link Model v2.5.5 for NEUTRON-1, 400 km orbit at 10 deg elevation.")
+
+
+def check_drag_decay(quick=False):
+    """Two independent drag paths in this app: Basilisk's force model step by step, and the orbit-averaged lifetime integral."""
+    from . import lifetime
+
+    hours = 24 if quick else 48
+    sc = _sc(simulation={"duration_hours": hours, "step_s": 10}, environment={"gravity": "point_mass", "drag": True, "drag_area_m2": 0.06,
+             "drag_coefficient": 2.2, "sun_gravity": False, "moon_gravity": False}, spacecraft={"mass_kg": 5.0},
+             orbit={"type": "keplerian", "altitude_km": 350, "eccentricity": 0.0, "inclination_deg": 97})
+    r = run_scenario(sc)
+    rr, vv = r.series["r_eci_km"] * 1e3, r.series["v_eci_km_s"] * 1e3
+    a = 1 / (2 / np.linalg.norm(rr, axis=1) - np.sum(vv * vv, axis=1) / MU_EARTH)
+    got = float(a[-1] - a[0]) / (hours / 24)
+    h = float(a.mean() - 6378136.6) / 1e3
+    rho = float(lifetime.density(np.array([h]), lifetime._log_rho_at(r.meta["solar_flux_f107"]))[0])
+    want = -rho * 2.2 * 0.06 / 5.0 * math.sqrt(MU_EARTH * a.mean()) * 86400
+    rel = abs(got / want - 1)
+    return _check("drag_decay", "Orbit decay from drag vs the analytic circular-orbit rate", "orbit", rel < 0.03,
+                  f"{got:.1f} m/day vs {want:.1f} m/day analytic ({100 * rel:.2f} %)", "within 3 %",
+                  "da/dt = -rho Cd A/m sqrt(mu a) with NRLMSIS 2.1 density at the mean altitude. Checks the drag path, not the atmosphere itself.")
+
+
+def check_first_days(quick=False):
+    """Fast ensemble propagator used for uncertainty, against the full Basilisk run."""
+    from . import firstdays as fdm
+
+    days = 1.0
+    sc = _sc(simulation={"duration_hours": 24, "step_s": 10}, environment={"gravity": "j2", "drag": True}, spacecraft={"mass_kg": 5.0},
+             orbit={"type": "sun_synchronous", "altitude_km": 520, "ltan_hours": 10})
+    r = fdm.first_days(sc, fdm.FirstDays(duration_days=days, samples=400, sigma_position_rtn_m=[100, 0, 0],
+                                         sigma_velocity_rtn_m_s=[0, 0.1, 0], sigma_drag=0))
+    n = math.sqrt(MU_EARTH / (6378136.6 + 520e3) ** 3)
+    t = days * 86400
+    want = 3 * t * math.hypot(0.1, n * 100) / 1e3
+    got = r["growth"]["sigma_along_km"][-1]
+    return _check("first_days_growth", "First-days along-track uncertainty vs Clohessy-Wiltshire theory", "orbit", abs(got / want - 1) < 0.12,
+                  f"{got:.1f} km (1 sigma) after {days:g} day vs {want:.1f} km in theory", "within 12 % (400 samples: 3.5 % sampling error, plus "
+                  "a periodic term the theory leaves out)", "3 t sqrt(dv_T^2 + (n dr_R)^2) for a 100 m radial and 0.1 m/s along-track 1-sigma error.")
+
+
 CHECKS = [check_translation_power_demo, check_two_body, check_j2, check_eclipse, check_passes, check_solar_panel,
-          check_battery_balance, check_pointing, check_rw, check_load_switching, check_mc_repeat, check_oem_roundtrip,
-          check_operations]
+          check_battery_balance, check_power_losses, check_pointing, check_rw, check_load_switching, check_mc_repeat, check_oem_roundtrip,
+          check_operations,
+          check_pointing_plan, check_daylight, check_link_budget, check_drag_decay, check_first_days]
 
 
-def run_all(quick=False, write=True) -> dict:
+def _run_check(i: int, quick: bool) -> list[dict]:
+    fn = CHECKS[i]
+    try:
+        res = fn(quick=quick)
+    except Exception as exc:  # a crash is a failure, reported clearly
+        res = _check(fn.__name__.replace("check_", ""), fn.__name__, "error", False, f"{type(exc).__name__}: {exc}", "-", "-")
+    return res if isinstance(res, list) else [res]
+
+
+def run_all(quick=False, write=True, workers=1) -> dict:
     from Basilisk import __version__ as bsk
 
     checks = []
     t0 = time.time()
-    for fn in CHECKS:
-        try:
-            res = fn(quick=quick)
-        except Exception as exc:  # a crash is a failure, reported clearly
-            res = _check(fn.__name__.replace("check_", ""), fn.__name__, "error", False, f"{type(exc).__name__}: {exc}", "-", "-")
-        checks += res if isinstance(res, list) else [res]
+    if workers > 1:
+        with ProcessPoolExecutor(workers) as ex:
+            results = list(ex.map(_run_check, range(len(CHECKS)), [quick] * len(CHECKS)))
+    else:
+        results = [_run_check(i, quick) for i in range(len(CHECKS))]
+    for res in results:
+        checks += res
     rep = {"generated": datetime.now(timezone.utc).isoformat(), "basilisk_version": bsk, "tool_version": __version__,
            "quick": quick, "wall_time_s": round(time.time() - t0, 1), "checks": checks,
            "passed": sum(c["passed"] for c in checks), "total": len(checks)}

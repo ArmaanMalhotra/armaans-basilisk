@@ -5,7 +5,8 @@
 // demo mode: no engine reachable; precomputed example results are read from ./demo/*.json and
 //            scenarios are kept in the browser's localStorage.
 import * as yaml from 'js-yaml'
-import type { Job, McResult, RunMeta, Scenario, SeriesPayload, SweepResult, ValidationReport, VizPayload } from './types'
+import { upgradeScenario } from './util'
+import type { ConstellationOptions, ImportResult, ConstellationResult, FirstDaysOptions, FirstDaysResult, Job, Licensing, McResult, NetworkOptions, NetworkResult, ReviewResult, SeparationState, RunMeta, Scenario, SeriesPayload, SweepResult, ValidationReport, VizPayload } from './types'
 
 export class ApiError extends Error {
   details: { loc: string; msg: string }[]
@@ -107,6 +108,15 @@ async function demo<T>(path: string): Promise<T> {
   if (!r.ok) throw new ApiError(r.status, `Not available in the online demo (${path})`)
   return r.json()
 }
+/** Precomputed answers exist for the unedited examples only, matched by name. */
+async function demoFor<T>(path: string, s: Scenario): Promise<T> {
+  const all = await demo<Record<string, T>>(path)
+  if (!all[s.name]) throw new ApiError(503, `The online demo has this page only for the example missions (${Object.keys(all).join('; ')}). For your own spacecraft, connect the engine at the top right.`)
+  const id = (await demo<{ id: string; name: string }[]>('examples.json')).find((e) => e.name === s.name)?.id
+  const same = id && JSON.stringify(upgradeScenario(await demo<Scenario>(`examples/${id}.json`))) === JSON.stringify(upgradeScenario(JSON.parse(JSON.stringify(s))))
+  if (!same) throw new ApiError(503, 'You have edited this example, and the online demo can only show the original. Connect the engine at the top right to calculate your version.')
+  return all[s.name]
+}
 const NEED_ENGINE = 'Running new simulations needs the Basilisk engine on your computer. ' +
   'Install it (pip install -e . then armaans-basilisk serve) and click "Connect engine" at the top. ' +
   'The online demo only shows precomputed example results.'
@@ -127,6 +137,13 @@ export const api = {
   example: (id: string) => (live() ? get<Scenario>(`/api/examples/${encodeURIComponent(id)}`) : demo<Scenario>(`examples/${id}.json`)),
   validate: (s: Scenario) => (live() ? post<{ ok: boolean; orbit: any; trust: any[] }>('/api/validate', s) : Promise.resolve(null)),
   yaml: async (s: Scenario) => (live() ? post<string>('/api/yaml', s) : yaml.dump(s, { noRefs: true, lineWidth: 120 })),
+  importFile: async (text: string): Promise<ImportResult> => {
+    if (live()) return postText<ImportResult>('/api/import', text)
+    const data = yaml.load(text) as any
+    if (data?.marginPolicy && data?.components) throw new Error('Opening a Satsheet project needs a running engine')
+    if (!data?.spacecraft || !data?.orbit) throw new Error('This file is not a scenario')
+    return { source: 'scenario', scenario: data as Scenario, notes: [] }
+  },
   parse: async (text: string) => (live() ? postText<Scenario>('/api/parse', text) : (yaml.load(text) as Scenario)),
   scenarios: async (): Promise<Summary[]> => {
     if (live()) return get<Summary[]>('/api/scenarios')
@@ -168,6 +185,18 @@ export const api = {
   sweep: (id: string) => (live() ? get<SweepResult>(`/api/sweep/${id}`) : demo<SweepResult>(`sweep/${id}.json`)),
   sweepCase: (id: string, idx: number) => (live() ? get<Scenario>(`/api/sweep/${id}/case/${idx}`) : needEngine()),
   deleteSweep: (id: string) => (live() ? del(`/api/sweep/${id}`) : needEngine()),
+  startReview: (s: Scenario, options: unknown) => (live() ? post<{ job_id: string }>('/api/review', { scenario: s, options }) : needEngine()),
+  reviews: () => (live() ? get<any[]>('/api/review') : demo<any[]>('reviews.json')),
+  review: (id: string) => (live() ? get<ReviewResult>(`/api/review/${id}`) : demo<ReviewResult>(`review/${id}.json`)),
+  reviewReportUrl: (id: string) => (live() ? u(`/api/review/${id}/report`) : `./demo/review/${id}.html`),
+  deleteReview: (id: string) => (live() ? del(`/api/review/${id}`) : needEngine()),
+  cancelJob: (id: string) => del(`/api/jobs/${id}`),
+  separationState: (text: string, year: number | null) => (live() ? post<SeparationState[]>('/api/separation_state', { text, year }) : needEngine()),
+  licensing: (s: Scenario) => (live() ? post<Licensing>('/api/licensing', s) : demoFor<Licensing>('licensing.json', s)),
+  firstDays: (s: Scenario, options: FirstDaysOptions) =>
+    live() ? post<FirstDaysResult>('/api/firstdays', { scenario: s, options }) : demoFor<FirstDaysResult>('firstdays.json', s),
+  network: (s: Scenario, options: NetworkOptions) => (live() ? post<NetworkResult>('/api/network', { scenario: s, options }) : demoFor<NetworkResult>('network.json', s)),
+  constellation: (s: Scenario, options: ConstellationOptions) => (live() ? post<ConstellationResult>('/api/constellation', { scenario: s, options }) : demoFor<ConstellationResult>('constellation.json', s)),
   celestrak: (norad: number) =>
     live() ? get<{ name: string; line1: string; line2: string; source: string; retrieved_utc: string }>(`/api/celestrak/${norad}`) : needEngine(),
   validation: () => (live() ? get<ValidationReport>('/api/validation') : demo<ValidationReport>('validation.json')),
@@ -180,6 +209,7 @@ export async function waitForJob(jobId: string, onProgress?: (j: Job) => void, i
     const j = await api.job(jobId)
     onProgress?.(j)
     if (j.status === 'done') return j
+    if (j.status === 'cancelled') throw new ApiError(499, 'Stopped. Nothing was saved.')
     if (j.status === 'error') throw new ApiError(500, j.error || 'Simulation failed')
     await new Promise((r) => setTimeout(r, intervalMs))
   }

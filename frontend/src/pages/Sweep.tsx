@@ -7,12 +7,14 @@ import type { SweepResult } from '../types'
 import { deepClone, downloadText, fmt, utcShort } from '../util'
 import { Empty, ErrorBox, Stat } from '../ui'
 
-const NICE: Record<string, string> = {
+export const NICE: Record<string, string> = {
   min_soc: 'lowest battery charge', final_soc: 'final charge', orbit_avg_margin_W: 'orbit-average power margin (W)',
   data_downlinked_MB: 'data downlinked (MB)', data_lost_MB: 'data lost (MB)', final_storage_MB: 'backlog at end (MB)',
   max_storage_fraction: 'peak storage use', downlink_fraction: 'fraction of data downlinked', contact_minutes_total: 'contact (min)',
   usable_contact_minutes: 'usable contact (min)', hours_below_alarm: 'hours below alarm', target_accesses: 'target accesses',
   load_shed_minutes: 'load shed (min)', energy_generated_Wh: 'energy generated (Wh)', eclipse_fraction: 'eclipse fraction',
+  data_latency_hours_p50: 'median data age at landing (h)', data_latency_hours_p90: '90 % data age at landing (h)', target_longest_gap_hours: 'longest target gap (h)',
+  hours_without_power: 'hours without power', link_closed_fraction_of_contact: 'share of contact with a closed link', max_wheel_momentum_fraction: 'peak wheel momentum (of limit)',
   passes_total: 'passes', longest_gap_hours: 'longest contact gap (h)', altitude_change_km: 'altitude change (km)',
 }
 
@@ -21,7 +23,12 @@ export default function SweepPage({ id, ctx }: { id: string; ctx: AppCtx }) {
   const [err, setErr] = useState<string | null>(null)
   const [metric, setMetric] = useState('min_soc')
 
-  useEffect(() => { api.sweep(id).then(setR).catch((e) => setErr(String(e.message))) }, [id])
+  useEffect(() => { api.sweep(id).then((x) => {
+    setR(x)
+    // open on something that changes: the lowest charge is often just the starting charge
+    const lows = x.cases.filter((c) => !c.error).map((c) => c.metrics?.min_soc)
+    if (lows.length > 1 && lows.every((v) => v === lows[0])) setMetric('orbit_avg_margin_W')
+  }).catch((e) => setErr(String(e.message))) }, [id])
   const ok = useMemo(() => (r ? r.cases.filter((c) => !c.error) : []), [r])
 
   if (err) return <ErrorBox error={err} />

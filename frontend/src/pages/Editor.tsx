@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import type { AppCtx } from '../App'
 import { api, ApiError } from '../api'
 import type {
-  Attitude, Dispersion, DispersionParam, Failure, FailureType, GroundStation, Load, LoadWhen, Orbit, Scenario,
-  SolarPanel, Target, TrustLabel, Vec3,
+  Attitude, PointingRule, Dispersion, DispersionParam, Failure, FailureType, GroundStation, Load, LoadWhen, Orbit, Scenario,
+  ImportNote, ImportResult, RfLink, PowerLosses, SeparationState, SolarPanel, Target, TrustLabel, Vec3,
 } from '../types'
 import {
-  DISPERSION_INFO, DISPERSION_PARAMS, FORM_FACTORS, PANEL_PRESETS, STATION_PRESETS, deepClone, downloadText, encodeShare,
+  DEFAULT_LINK, DISPERSION_INFO, DISPERSION_PARAMS, DVB_S2, FORM_FACTORS, PANEL_PRESETS, STATION_PRESETS, deepClone, downloadText, encodeShare, pct, tumblingArea,
 } from '../util'
 import { AxisPicker, Check, ErrorBox, Field, Num, Section, Select, Text, TrustBadges } from '../ui'
 
@@ -19,6 +19,18 @@ const WHEN: { value: LoadWhen; label: string }[] = [
   { value: 'never', label: 'off (disabled)' },
 ]
 
+const IMPORT_GROUPS: [ImportNote['kind'], string][] = [
+  ['assumed', 'Check these: assumed by the import'],
+  ['changed', 'Works differently here'],
+  ['copied', 'Copied'],
+]
+// Wertz & Larson, SMAD 3rd ed. section 11.4, direct energy transfer: 0.85 by day, 0.65 through the battery
+const TEXTBOOK_LOSSES: PowerLosses = { array_to_bus: 0.85, battery_charge: 0.875, battery_discharge: 0.875 }
+const LOSSES: [keyof PowerLosses, string, string][] = [
+  ['array_to_bus', 'Efficiency, panels to loads (0–1)', 'Array regulator, distribution and converters. 1 = no loss'],
+  ['battery_charge', 'Efficiency, charging (0–1)', 'Charge regulator and energy lost in the battery. 1 = no loss'],
+  ['battery_discharge', 'Efficiency, discharging (0–1)', 'Battery and discharge regulator. 1 = no loss'],
+]
 const FAILURES: { value: FailureType; label: string; pool: 'panel' | 'load' | 'station' | null; frac?: boolean }[] = [
   { value: 'panel_failure', label: 'Solar panel fails (no power)', pool: 'panel' },
   { value: 'panel_degradation', label: 'Solar panel degraded', pool: 'panel', frac: true },
@@ -48,6 +60,10 @@ const ORBIT_DEFAULTS: Record<Orbit['type'], Orbit> = {
     line1: '1 25544U 98067A   24001.50000000  .00016717  00000-0  10270-3 0  9002',
     line2: '2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.49815325432145',
   },
+  state_vector: {
+    type: 'state_vector', frame: 'ECEF', epoch_utc: '2027-03-21T00:00:00Z',
+    position_m: [6903136.6, 0, 0], velocity_m_s: [0, -1510, 7530],
+  },
 }
 
 export default function Editor({ ctx, busy }: { ctx: AppCtx; busy: boolean }) {
@@ -57,6 +73,7 @@ export default function Editor({ ctx, busy }: { ctx: AppCtx; busy: boolean }) {
   const [tab, setTab] = useState<'form' | 'yaml'>('form')
   const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [imported, setImported] = useState<ImportResult | null>(null)
   const seq = useRef(0)
 
   // live validation against the engine (debounced)
@@ -77,6 +94,8 @@ export default function Editor({ ctx, busy }: { ctx: AppCtx; busy: boolean }) {
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(null), 3500) }
   const stations = s.ground_stations.map((g) => g.name)
   const att = s.spacecraft.attitude
+  const area = tumblingArea(s.spacecraft)
+  const losses = s.spacecraft.power_losses ?? { array_to_bus: 1, battery_charge: 1, battery_discharge: 1 }
   const sc = s.spacecraft
   const errFor = (prefix: string) => check?.errors?.filter((e) => e.loc.startsWith(prefix)) ?? []
   const canRun = ctx.mode === 'live' && !busy && (check?.ok ?? false)
@@ -95,8 +114,10 @@ export default function Editor({ ctx, busy }: { ctx: AppCtx; busy: boolean }) {
       if (!f) return
       try {
         const text = await f.text()
-        const parsed = f.name.endsWith('.json') ? JSON.parse(text) : await api.parse(text)
-        ctx.setScenario(parsed)
+        const r = await api.importFile(text)
+        ctx.setScenario(r.scenario)
+        setErr(null)
+        setImported(r.notes.length ? r : null)
         flash(`Loaded ${f.name}`)
       } catch (e) { setErr(String((e as Error).message)) }
     }
@@ -119,6 +140,17 @@ export default function Editor({ ctx, busy }: { ctx: AppCtx; busy: boolean }) {
         </div>
         <textarea className="desc" rows={2} value={s.description} placeholder="What is this scenario for?"
           onChange={(e) => set((d) => { d.description = e.target.value })} />
+
+        {imported && (
+          <div className="card import-notes">
+            <h3>Imported from {imported.source}</h3>
+            {IMPORT_GROUPS.map(([kind, title]) => {
+              const list = imported.notes.filter((n) => n.kind === kind)
+              return list.length ? <div key={kind}><b>{title}</b><ul>{list.map((n) => <li key={n.text}>{n.text}</li>)}</ul></div> : null
+            })}
+            <button className="small" onClick={() => setImported(null)}>Close these notes</button>
+          </div>
+        )}
 
         {tab === 'yaml' ? <YamlTab s={s} onChange={ctx.setScenario} /> : (
           <>
@@ -157,6 +189,9 @@ export default function Editor({ ctx, busy }: { ctx: AppCtx; busy: boolean }) {
                   <>
                     <Field label="Drag coefficient"><Num value={s.environment.drag_coefficient} onChange={(v) => set((d) => { d.environment.drag_coefficient = v ?? 2.2 })} /></Field>
                     <Field label="Drag area (m²)"><Num value={s.environment.drag_area_m2} onChange={(v) => set((d) => { d.environment.drag_area_m2 = v ?? 0.03 })} /></Field>
+                    {area && Math.abs(area / s.environment.drag_area_m2 - 1) > 0.05 && <p className="small wide">
+                      <button className="small" onClick={() => set((d) => { d.environment.drag_area_m2 = area })}>Use {area} m²</button> <span className="muted">average of a tumbling {sc.form_factor} with these panels</span></p>}
+                    <p className="muted small wide">Density is the NRLMSIS 2.1 average for the solar activity expected on the start date.</p>
                   </>
                 )}
               </div>
@@ -165,13 +200,14 @@ export default function Editor({ ctx, busy }: { ctx: AppCtx; busy: boolean }) {
             <Section title="Spacecraft" help="size, mass, inertia">
               <div className="grid">
                 <Field label="Name"><Text value={sc.name} onChange={(v) => set((d) => { d.spacecraft.name = v })} /></Field>
-                <Field label="Form factor" hint="Choosing a CubeSat size fills typical mass and inertia">
+                <Field label="Form factor" hint="Choosing a CubeSat size fills typical mass, inertia and drag area">
                   <Select value={sc.form_factor} onChange={(v) => set((d) => {
                     d.spacecraft.form_factor = v
                     const ff = FORM_FACTORS[v]
                     if (ff) {
                       d.spacecraft.mass_kg = ff.mass
                       d.spacecraft.inertia_kg_m2 = [[ff.inertia[0], 0, 0], [0, ff.inertia[1], 0], [0, 0, ff.inertia[2]]]
+                      d.environment.drag_area_m2 = tumblingArea(d.spacecraft) ?? d.environment.drag_area_m2
                     }
                   })} options={['1U', '3U', '6U', '12U', 'custom'] as const} />
                 </Field>
@@ -185,7 +221,7 @@ export default function Editor({ ctx, busy }: { ctx: AppCtx; busy: boolean }) {
               <Errors list={errFor('spacecraft.mass').concat(errFor('spacecraft.inertia'))} />
             </Section>
 
-            <AttitudeSection att={att} stations={stations} set={set} errs={errFor('spacecraft.attitude')} />
+            <AttitudeSection sc={s} att={att} stations={stations} set={set} errs={errFor('spacecraft.attitude')} />
 
             <Section title={`Solar panels (${sc.solar_panels.length})`} help="area × efficiency × cos(sun angle)"
               right={<select value="" onChange={(e) => {
@@ -232,19 +268,45 @@ export default function Editor({ ctx, busy }: { ctx: AppCtx; busy: boolean }) {
               <Errors list={errFor('spacecraft.loads')} />
             </Section>
 
-            <Section title="Battery">
+            <Section title="Battery & power losses">
               <div className="grid">
                 <Field label="Capacity (Wh)"><Num value={sc.battery.capacity_Wh} onChange={(v) => set((d) => { d.spacecraft.battery.capacity_Wh = v ?? 20 })} /></Field>
                 <Field label="Initial charge (0–1)"><Num value={sc.battery.initial_soc} step={0.05} min={0} max={1} onChange={(v) => set((d) => { d.spacecraft.battery.initial_soc = v ?? 0.9 })} /></Field>
                 <Field label="Alarm below (0–1)" hint="Runs where the charge drops below this count as failures in Monte Carlo"><Num value={sc.battery.min_soc_alarm} step={0.05} min={0} max={1} onChange={(v) => set((d) => { d.spacecraft.battery.min_soc_alarm = v ?? 0.3 })} /></Field>
               </div>
+              <div className="grid">
+                {LOSSES.map(([k, label, hint]) => (
+                  <Field key={k} label={label} hint={hint}><Num value={losses[k]} step={0.01} min={0.11} max={1} onChange={(v) => set((d) => { d.spacecraft.power_losses = { ...losses, [k]: v ?? 1 } })} /></Field>
+                ))}
+              </div>
+              <p className="muted small">
+                {losses.array_to_bus === 1 && losses.battery_charge === 1 && losses.battery_discharge === 1
+                  ? 'No conversion losses are set, so power margins will be optimistic. '
+                  : `By day ${pct(losses.array_to_bus, 0)} of the panel output reaches the loads; through the battery, ${pct(losses.array_to_bus * losses.battery_charge * losses.battery_discharge, 0)}. `}
+                Take these from your power system’s datasheet.{' '}
+                <button className="small" onClick={() => set((d) => { d.spacecraft.power_losses = { ...TEXTBOOK_LOSSES } })}>Use textbook values</button>
+              </p>
+              <Check label="Panel efficiencies already include ageing" checked={!!sc.panels_at_end_of_life} onChange={(v) => set((d) => { d.spacecraft.panels_at_end_of_life = v })} />
+              <Errors list={errFor('spacecraft.power_losses')} />
             </Section>
 
             <Section title="Data storage & downlink" defaultOpen={sc.comms.enabled} help="onboard storage, radio, data budget"
               right={<Check label="model it" checked={sc.comms.enabled} onChange={(v) => set((d) => { d.spacecraft.comms.enabled = v })} />}>
               {!sc.comms.enabled ? <p className="muted small">Off. Turn on to track data produced by payloads, onboard storage, and downlink during ground passes.</p> : (
                 <div className="grid">
-                  <Field label="Downlink rate (kbit/s)" hint="Effective (net) rate during a pass"><Num value={sc.comms.downlink_rate_kbps} onChange={(v) => set((d) => { d.spacecraft.comms.downlink_rate_kbps = v ?? 9.6 })} /></Field>
+                  <div className="field wide">
+                    <span className="field-label">Data rate comes from</span>
+                    <div className="seg" style={{ alignSelf: 'flex-start', marginBottom: 0 }}>
+                      <button className={!sc.comms.link ? 'active' : ''} onClick={() => set((d) => { d.spacecraft.comms.link = null })}>a fixed rate</button>
+                      <button className={sc.comms.link ? 'active' : ''} onClick={() => set((d) => {
+                        const a = d.spacecraft.attitude
+                        const axis = a.plan.find((r) => r.when === 'ground_pass')?.axis_body ?? (a.mode === 'nadir_pointing' ? a.pointing_axis_body : DEFAULT_LINK.antenna_axis_body)
+                        d.spacecraft.comms.link ??= { ...deepClone(DEFAULT_LINK), antenna_axis_body: deepClone(axis) }
+                      })}>an RF link budget</button>
+                    </div>
+                  </div>
+                  {!sc.comms.link && <Field label="Downlink rate (kbit/s)" hint="Effective (net) rate during a pass"><Num value={sc.comms.downlink_rate_kbps} onChange={(v) => set((d) => { d.spacecraft.comms.downlink_rate_kbps = v ?? 9.6 })} /></Field>}
+                  <Field label="Acquisition time (s)" hint="Lost at the start of each contact: lock, handshake"><Num value={sc.comms.acquisition_s} onChange={(v) => set((d) => { d.spacecraft.comms.acquisition_s = v ?? 0 })} /></Field>
                   <Field label="Transmitter power (W)"><Num value={sc.comms.transmitter_power_W} onChange={(v) => set((d) => { d.spacecraft.comms.transmitter_power_W = v ?? 0 })} /></Field>
                   <Field label="Storage (MB)"><Num value={sc.comms.storage_capacity_MB} onChange={(v) => set((d) => { d.spacecraft.comms.storage_capacity_MB = v ?? 1000 })} /></Field>
                   <Field label="Stored at start (MB)"><Num value={sc.comms.initial_storage_MB} onChange={(v) => set((d) => { d.spacecraft.comms.initial_storage_MB = v ?? 0 })} /></Field>
@@ -264,10 +326,11 @@ export default function Editor({ ctx, busy }: { ctx: AppCtx; busy: boolean }) {
                   </Field>
                 </div>
               )}
+              {sc.comms.enabled && sc.comms.link && <LinkForm lk={sc.comms.link} change={(fn) => set((d) => fn(d.spacecraft.comms.link!))} />}
               <Errors list={errFor('spacecraft.comms')} />
             </Section>
 
-            <PlacesSection title="Ground stations" items={s.ground_stations} presets={STATION_PRESETS} defMinEl={10}
+            <PlacesSection title="Ground stations" items={s.ground_stations} presets={STATION_PRESETS} defMinEl={10} gt={sc.comms.enabled && sc.comms.link ? sc.comms.link.station_g_over_t_dBK : undefined}
               onChange={(items) => set((d) => { d.ground_stations = items as GroundStation[] })} errs={errFor('ground_stations')} />
             <PlacesSection title="Imaging targets" items={s.targets} presets={TARGET_PRESETS} defMinEl={45}
               help="loads set to 'over imaging targets' run here"
@@ -294,7 +357,8 @@ export default function Editor({ ctx, busy }: { ctx: AppCtx; busy: boolean }) {
           <div className="row wrap">
             <button className="small" onClick={async () => { try { await api.saveScenario(s); flash('Saved to library') } catch (e) { setErr(String((e as Error).message)) } }}>Save</button>
             <button className="small" onClick={saveFile}>Download YAML</button>
-            <button className="small" onClick={openFile}>Open file…</button>
+            <button className="small" title="Start from an empty design" onClick={async () => { if (!window.confirm(`Start a new design? Save "${s.name}" first if you want to keep it.`)) return; try { ctx.setScenario(await api.defaults()) } catch (e) { setErr(String((e as Error).message)) } }}>New</button>
+            <button className="small" onClick={openFile} title="A scenario (YAML or JSON) or a Satsheet project (.satsheet.json)">Open file…</button>
             <button className="small" onClick={share}>Share link</button>
           </div>
           {msg && <div className="flash">{msg}</div>}
@@ -373,16 +437,22 @@ function OrbitSection({ s, set, ctx, errs, info }: { s: Scenario; set: (fn: (d: 
   return (
     <Section title="Orbit" help={info ? `${info.period_min?.toFixed(1)} min period` : undefined}>
       <div className="seg">
-        {(['sun_synchronous', 'keplerian', 'tle'] as const).map((t) => (
-          <button key={t} className={o.type === t ? 'active' : ''} onClick={() => set((d) => { if (d.orbit.type !== t) d.orbit = deepClone(ORBIT_DEFAULTS[t]) })}>
-            {t === 'sun_synchronous' ? 'Sun-synchronous' : t === 'keplerian' ? 'Keplerian elements' : 'TLE (real satellite)'}
+        {(['sun_synchronous', 'keplerian', 'tle', 'state_vector'] as const).map((t) => (
+          <button key={t} className={o.type === t ? 'active' : ''} onClick={() => set((d) => {
+            if (d.orbit.type === t) return
+            d.orbit = deepClone(ORBIT_DEFAULTS[t])
+            const fits = (p: string) => !p.startsWith('orbit.') || p.slice(6) in d.orbit  // e.g. LTAN exists only for sun-synchronous orbits
+            d.monte_carlo.dispersions = d.monte_carlo.dispersions.filter((x) => fits(x.parameter))
+            d.sweep.axes = d.sweep.axes.filter((x) => fits(x.parameter))
+          })}>
+            {t === 'sun_synchronous' ? 'Sun-synchronous' : t === 'keplerian' ? 'Keplerian elements' : t === 'tle' ? 'TLE (real satellite)' : 'State vector / separation state'}
           </button>
         ))}
       </div>
       {o.type === 'sun_synchronous' && (
         <div className="grid">
           <Field label="Altitude (km)"><Num value={o.altitude_km} onChange={(v) => set((d) => { (d.orbit as any).altitude_km = v ?? 500 })} /></Field>
-          <Field label="LTAN (hours)" hint="Local time of the ascending node, e.g. 10.5 = 10:30 (dawn-dusk = 6 or 18)"><Num value={o.ltan_hours} step={0.25} onChange={(v) => set((d) => { (d.orbit as any).ltan_hours = v ?? 10.5 })} /></Field>
+          <Field label="LTAN (hours)" hint="Mean local time of the ascending node, e.g. 10.5 = 10:30 (dawn-dusk = 6 or 18)"><Num value={o.ltan_hours} step={0.25} onChange={(v) => set((d) => { (d.orbit as any).ltan_hours = v ?? 10.5 })} /></Field>
           <Field label="Start position (true anomaly °)"><Num value={o.true_anomaly_deg} onChange={(v) => set((d) => { (d.orbit as any).true_anomaly_deg = v ?? 0 })} /></Field>
           <p className="muted small wide">Inclination and RAAN are computed for you from the altitude, J2 and the start date.</p>
         </div>
@@ -418,13 +488,126 @@ function OrbitSection({ s, set, ctx, errs, info }: { s: Scenario; set: (fn: (d: 
           <p className="muted small">The simulation starts at the TLE epoch. Mean elements are converted once to a state vector, then Basilisk propagates numerically.</p>
         </div>
       )}
+      {o.type === 'state_vector' && <StateVectorForm o={o} set={set} ctx={ctx} />}
       <Errors list={errs} />
     </Section>
   )
 }
 
-function AttitudeSection({ att, stations, set, errs }: { att: Attitude; stations: string[]; set: (fn: (d: Scenario) => void) => void; errs: any[] }) {
+/** Type a state in, or paste the launch provider's separation-state report and pick your payload. */
+function StateVectorForm({ o, set, ctx }: { o: Extract<Orbit, { type: 'state_vector' }>; set: (fn: (d: Scenario) => void) => void; ctx: AppCtx }) {
+  const [text, setText] = useState('')
+  const [year, setYear] = useState<number | null>(null)
+  const [found, setFound] = useState<SeparationState[]>([])
+  const [msg, setMsg] = useState('')
+  const S = (fn: (x: any) => void) => set((d) => fn(d.orbit))
+  const use = (st: SeparationState) => {
+    S((x) => { x.frame = 'ECEF'; x.epoch_utc = st.epoch_utc; x.position_m = st.position_m; x.velocity_m_s = st.velocity_m_s })
+    setMsg(`Using ${st.name}. ${st.note}`)
+  }
+  return (
+    <div>
+      <div className="grid">
+        <Field label="Time of the state (UTC)" hint="The simulation starts here">
+          <input type="datetime-local" step={0.001} value={o.epoch_utc.replace(/(Z|\+00:00)$/, '').slice(0, 23)} onChange={(e) => { if (e.target.value) S((x) => { x.epoch_utc = e.target.value + 'Z' }) }} />
+        </Field>
+        <Field label="Frame">
+          <Select value={o.frame} onChange={(v) => S((x) => { x.frame = v })} options={[{ value: 'ECEF', label: 'ECEF (WGS84, rotating)' }, { value: 'EME2000', label: 'EME2000 / J2000 (inertial)' }]} />
+        </Field>
+      </div>
+      <div className="grid">
+        {[0, 1, 2].map((i) => <Field key={i} label={`Position ${'XYZ'[i]} (m)`}><Num value={o.position_m[i]} onChange={(v) => S((x) => { x.position_m[i] = v ?? 0 })} /></Field>)}
+        {[0, 1, 2].map((i) => <Field key={i} label={`Velocity ${'XYZ'[i]} (m/s)`}><Num value={o.velocity_m_s[i]} onChange={(v) => S((x) => { x.velocity_m_s[i] = v ?? 0 })} /></Field>)}
+      </div>
+      <details style={{ marginTop: 10 }}>
+        <summary>Paste a SpaceX rideshare separation-state report</summary>
+        <textarea className="report" rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder="deployments: … (post-launch YAML) or the pre-launch text report" />
+        <div className="row wrap">
+          <button className="small" disabled={ctx.mode !== 'live' || !text.trim()} onClick={async () => {
+            try { const r = await api.separationState(text, year); setFound(r); if (r.length === 1) use(r[0]); else setMsg(`${r.length} payloads found. Pick yours:`) } catch (e) { setFound([]); setMsg(String((e as Error).message)) }
+          }}>Read report</button>
+          <span className="muted small">Launch year, if the report gives only a day number:</span><Num value={year} nullable width={80} onChange={setYear} />
+          {found.length > 1 && <select defaultValue="" onChange={(e) => { const st = found[Number(e.target.value)]; if (e.target.value && st) use(st) }}><option value="">payload…</option>{found.map((f, i) => <option key={i} value={i}>{f.name}</option>)}</select>}
+        </div>
+        {msg && <p className="muted small">{msg}</p>}
+      </details>
+    </div>
+  )
+}
+
+/** RF link budget: the data rate then follows range, antenna direction and margin at every step. */
+function LinkForm({ lk, change }: { lk: RfLink; change: (fn: (l: RfLink) => void) => void }) {
+  const N = (k: keyof RfLink, label: string, hint?: string, blank?: string) => (
+    <Field label={label} hint={hint}><Num value={lk[k] as number | null} nullable={blank !== undefined} placeholder={blank}
+      onChange={(v) => change((l) => { if (v !== null || blank !== undefined) (l as any)[k] = v })} /></Field>
+  )
+  const [sym, setSym] = useState(2)
+  return (
+    <div className="sub-block">
+      <h4>RF link budget</h4>
+      <div className="grid">
+        {N('frequency_MHz', 'Frequency (MHz)')}
+        {N('tx_power_W', 'RF output power (W)', 'Power into the antenna line, not the DC draw')}
+        {N('tx_line_loss_dB', 'Line loss (dB)')}
+        {N('tx_gain_dBi', 'Antenna peak gain (dBi)')}
+        <Field label="Antenna points along"><AxisPicker value={lk.antenna_axis_body} onChange={(v) => change((l) => { l.antenna_axis_body = v })} /></Field>
+        {N('antenna_beamwidth_deg', 'Antenna beamwidth (°)', 'Full width at half power. Blank = ignore attitude and use the fixed pointing loss.', 'ignore attitude')}
+        {lk.antenna_beamwidth_deg === null && N('tx_pointing_loss_dB', 'Pointing loss (dB)')}
+        {N('station_g_over_t_dBK', 'Station G/T (dB/K)', 'Default for all stations; each station can override it in the Ground stations table')}
+        {N('required_margin_dB', 'Required margin (dB)', 'The radio transmits only when the margin is at least this')}
+      </div>
+      <details>
+        <summary className="muted small">Losses, framing and bandwidth</summary>
+        <div className="grid">
+          {N('polarization_loss_dB', 'Polarisation loss (dB)')}
+          {N('atmospheric_loss_dB', 'Atmospheric loss (dB)', 'Blank = estimated from elevation and frequency', 'automatic')}
+          {N('ionospheric_loss_dB', 'Ionospheric loss (dB)')}
+          {N('rain_loss_dB', 'Rain loss (dB)')}
+          {N('other_loss_dB', 'Other losses (dB)', 'Ground antenna pointing and anything else')}
+          {N('implementation_loss_dB', 'Implementation loss (dB)', 'Modem losses against theory')}
+          {N('protocol_efficiency', 'Protocol efficiency (0–1)', 'Payload bits / information bits')}
+          {N('occupied_bandwidth_kHz', 'Occupied bandwidth (kHz)', 'Used only for the power-flux-density check on the Licensing page')}
+        </div>
+      </details>
+      <table className="edit-table">
+        <thead><tr><th>Bit rate (kbit/s)</th><th title="At your target error rate, after coding">Required Eb/N0 (dB)</th><th /></tr></thead>
+        <tbody>
+          {lk.modes.map((m, i) => (
+            <tr key={i}>
+              <td><Num width={110} value={m.rate_kbps} onChange={(v) => change((l) => { l.modes[i].rate_kbps = v ?? 1 })} /></td>
+              <td><Num width={90} value={m.required_ebn0_dB} onChange={(v) => change((l) => { l.modes[i].required_ebn0_dB = v ?? 0 })} /></td>
+              <td>{lk.modes.length > 1 && <button className="icon" onClick={() => change((l) => { l.modes.splice(i, 1) })}>✕</button>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="row wrap">
+        <button className="small" onClick={() => change((l) => { l.modes.push({ rate_kbps: l.modes[l.modes.length - 1].rate_kbps * 2, required_ebn0_dB: l.modes[l.modes.length - 1].required_ebn0_dB + 2 }) })}>+ Add mode</button>
+        <button className="small" title="Six modes from QPSK 1/4 to 32APSK 3/4; ideal Es/N0 from ETSI EN 302 307-1 table 13. Also sets the occupied bandwidth to the symbol rate."
+          onClick={() => change((l) => { l.occupied_bandwidth_kHz = sym * 1000; l.modes = DVB_S2.map(([eff, esn0]) => ({ rate_kbps: Math.round(eff * sym * 1000), required_ebn0_dB: Number((esn0 - 10 * Math.log10(eff)).toFixed(2)) })) })}>Fill with DVB-S2 modes</button>
+        <span className="muted small">at</span><Num width={60} value={sym} onChange={(v) => setSym(v ?? 2)} /><span className="muted small">Msymbol/s</span>
+      </div>
+      <p className="muted small">One mode is a fixed rate. With several, the fastest one that keeps the margin is used at each moment.</p>
+    </div>
+  )
+}
+
+function AttitudeSection({ sc, att, stations, set, errs }: { sc: Scenario; att: Attitude; stations: string[]; set: (fn: (d: Scenario) => void) => void; errs: any[] }) {
   const A = (fn: (a: Attitude) => void) => set((d) => fn(d.spacecraft.attitude))
+  const EVENTS = [
+    { when: 'target_access', label: 'an imaging target', what: 'camera', have: sc.targets.length > 0, need: 'Add an imaging target first' },
+    { when: 'ground_pass', label: 'a ground station', what: 'antenna', have: stations.length > 0, need: 'Add a ground station first' },
+  ] as const
+  const addRule = (when: PointingRule['when']) => set((d) => {
+    const a = d.spacecraft.attitude
+    const axis: Vec3 = when === 'ground_pass' && d.spacecraft.comms.link ? d.spacecraft.comms.link.antenna_axis_body
+      : a.mode === 'nadir_pointing' ? a.pointing_axis_body : a.plan[0]?.axis_body ?? (a.pointing_axis_body.map((x) => -x || 0) as Vec3)
+    a.plan.push({ when, axis_body: deepClone(axis), tolerance_deg: 5 })
+    if (when === 'ground_pass' && d.spacecraft.comms.link) d.spacecraft.comms.link.antenna_axis_body = deepClone(axis)
+  })
+  // critically damped response with a natural frequency of 0.15 rad/s about the stiffest axis
+  const Imax = Math.max(...sc.spacecraft.inertia_kg_m2.map((r, i) => r[i]))
+  const gains = { K: Number((4 * Imax * 0.15 ** 2).toPrecision(2)), P: Number((2 * Imax * 0.15).toPrecision(2)) }
   return (
     <Section title="Attitude (pointing)" help={att.mode.replace(/_/g, ' ')}>
       <div className="grid">
@@ -432,7 +615,7 @@ function AttitudeSection({ att, stations, set, errs }: { att: Attitude; stations
           <Select value={att.mode} onChange={(v) => A((a) => {
             a.mode = v
             if (v === 'ground_station_tracking' && !a.target_station && stations[0]) a.target_station = stations[0]
-            if (v === 'tumbling') a.control = 'ideal'
+            if (v === 'tumbling') { a.control = 'ideal'; a.plan = [] }
           })} options={[
             { value: 'sun_pointing', label: 'Sun pointing (max power)' },
             { value: 'nadir_pointing', label: 'Nadir pointing (Earth-facing)' },
@@ -461,6 +644,36 @@ function AttitudeSection({ att, stations, set, errs }: { att: Attitude; stations
           </Field>
         )}
       </div>
+      {att.mode !== 'tumbling' && (
+        <div className="sub" style={{ marginTop: 10 }}>
+          <div className="field-label">Turns away from this for</div>
+          {att.plan.map((r, i) => {
+            const ev = EVENTS.find((x) => x.when === r.when)!
+            return (
+              <div className="grid" key={r.when}>
+                <Field label={`${i + 1}. ${ev.label}: aim the ${ev.what} along`}><AxisPicker value={r.axis_body} onChange={(v) => set((d) => {
+                  d.spacecraft.attitude.plan[i].axis_body = v
+                  if (r.when === 'ground_pass' && d.spacecraft.comms.link) d.spacecraft.comms.link.antenna_axis_body = v
+                })} /></Field>
+                <Field label="On target within (°)" hint={r.when === 'target_access' ? 'Loads that run over a target stay off outside this angle.' : 'With a fixed data rate, the downlink stops outside this angle. A link budget uses the antenna pattern instead.'}>
+                  <Num value={r.tolerance_deg} onChange={(v) => A((a) => { a.plan[i].tolerance_deg = v ?? 5 })} /></Field>
+                <Field label=" "><div className="row">
+                  {i > 0 && <button className="small" title="The first rule wins when both are in reach" onClick={() => A((a) => { a.plan.reverse() })}>↑ First</button>}
+                  <button className="small" onClick={() => A((a) => { a.plan.splice(i, 1) })}>Remove</button></div></Field>
+              </div>
+            )
+          })}
+          <div className="row" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            {EVENTS.filter((x) => !att.plan.some((r) => r.when === x.when)).map((x) => (
+              <button key={x.when} className="small" disabled={!x.have} title={x.have ? undefined : x.need} onClick={() => addRule(x.when)}>+ Turn to {x.label}</button>
+            ))}
+            {att.plan.length > 0 && <Field label="Fastest turn (°/s)"><Num value={att.slew_rate_deg_s} onChange={(v) => A((a) => { a.slew_rate_deg_s = v ?? 1 })} /></Field>}
+          </div>
+          <p className="muted small" style={{ margin: '6px 0 0' }}>{att.plan.length
+            ? 'The satellite starts turning early enough to be on target when the site comes into reach, keeps the panels as near the Sun as it can, then goes back.'
+            : 'With no turns, cameras and antennas are used wherever they happen to point.'}</p>
+        </div>
+      )}
       {att.control === 'reaction_wheels' && att.mode !== 'tumbling' && (
         <div className="grid sub">
           <Field label="Wheel max torque (N·m)"><Num value={att.wheel_max_torque_Nm} onChange={(v) => A((a) => { a.wheel_max_torque_Nm = v ?? 0.002 })} /></Field>
@@ -468,6 +681,7 @@ function AttitudeSection({ att, stations, set, errs }: { att: Attitude; stations
           <Field label="Power per wheel (W)"><Num value={att.wheel_power_W} onChange={(v) => A((a) => { a.wheel_power_W = v ?? 0.3 })} /></Field>
           <Field label="Gain K"><Num value={att.control_gain_K} onChange={(v) => A((a) => { a.control_gain_K = v ?? 0.0005 })} /></Field>
           <Field label="Gain P"><Num value={att.control_gain_P} onChange={(v) => A((a) => { a.control_gain_P = v ?? 0.01 })} /></Field>
+          <Field label=" " hint="For this satellite's inertia: critically damped, settles in about 40 s if the wheels have the torque."><button className="small" onClick={() => A((a) => { a.control_gain_K = gains.K; a.control_gain_P = gains.P })}>Suggest gains (K {gains.K}, P {gains.P})</button></Field>
         </div>
       )}
       <Errors list={errs} />
@@ -475,9 +689,9 @@ function AttitudeSection({ att, stations, set, errs }: { att: Attitude; stations
   )
 }
 
-function PlacesSection({ title, items, presets, defMinEl, onChange, errs, help }: {
+function PlacesSection({ title, items, presets, defMinEl, onChange, errs, help, gt }: {
   title: string; items: (GroundStation | Target)[]; presets: (GroundStation | Target)[]; defMinEl: number
-  onChange: (items: (GroundStation | Target)[]) => void; errs: any[]; help?: string
+  onChange: (items: (GroundStation | Target)[]) => void; errs: any[]; help?: string; gt?: number
 }) {
   const upd = (i: number, k: string, v: any) => { const c = deepClone(items); (c[i] as any)[k] = v; onChange(c) }
   return (
@@ -487,7 +701,7 @@ function PlacesSection({ title, items, presets, defMinEl, onChange, errs, help }
         if (p && !items.some((x) => x.name === p.name)) onChange([...items, deepClone(p)])
       }}><option value="">add preset…</option>{presets.map((p, i) => <option key={i} value={i}>{p.name}</option>)}</select>}>
       <table className="edit-table">
-        <thead><tr><th>Name</th><th>Lat °</th><th>Lon °</th><th>Alt m</th><th>Min elevation °</th><th /></tr></thead>
+        <thead><tr><th>Name</th><th>Lat °</th><th>Lon °</th><th>Alt m</th><th>Min elevation °</th>{!title.startsWith('Ground') && <th title="An access counts only when the Sun is at least this high at the target. Blank = day or night.">Min sun elevation °</th>}{gt !== undefined && <th title="Receive gain over noise temperature. Blank = the link budget's default.">G/T dB/K</th>}<th /></tr></thead>
         <tbody>
           {items.map((g, i) => (
             <tr key={i}>
@@ -496,6 +710,8 @@ function PlacesSection({ title, items, presets, defMinEl, onChange, errs, help }
               <td><Num width={80} value={g.lon_deg} onChange={(v) => upd(i, 'lon_deg', v ?? 0)} /></td>
               <td><Num width={70} value={g.alt_m} onChange={(v) => upd(i, 'alt_m', v ?? 0)} /></td>
               <td><Num width={60} value={g.min_elevation_deg} onChange={(v) => upd(i, 'min_elevation_deg', v ?? 0)} /></td>
+              {!title.startsWith('Ground') && <td><Num width={64} value={(g as Target).min_sun_elevation_deg} nullable placeholder="any" onChange={(v) => upd(i, 'min_sun_elevation_deg', v)} /></td>}
+              {gt !== undefined && <td><Num width={64} value={(g as GroundStation).g_over_t_dBK} nullable placeholder={String(gt)} onChange={(v) => upd(i, 'g_over_t_dBK', v)} /></td>}
               <td><button className="icon" onClick={() => onChange(items.filter((_, j) => j !== i))}>✕</button></td>
             </tr>
           ))}

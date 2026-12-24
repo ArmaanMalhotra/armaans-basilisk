@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, connectEngine, detectBackend, getMode, savedEngineUrl, waitForJob } from './api'
 import type { Job, Scenario } from './types'
-import { decodeShare } from './util'
+import { decodeShare, upgradeScenario } from './util'
 import { ErrorBox, Progress } from './ui'
 import Editor from './pages/Editor'
 import Results from './pages/Results'
 import MonteCarloPage from './pages/MonteCarlo'
 import SweepPage from './pages/Sweep'
 import Compare from './pages/Compare'
+import Constellation from './pages/Constellation'
+import Network from './pages/Network'
+import Review from './pages/Review'
+import Licensing from './pages/Licensing'
+import FirstDays from './pages/FirstDays'
 import Library from './pages/Library'
 import Validation from './pages/Validation'
 import About from './pages/About'
@@ -25,10 +30,13 @@ export const go = (hash: string) => { location.hash = hash }
 
 const CURRENT_KEY = 'ab.current'
 
+export type JobKind = 'run' | 'montecarlo' | 'sweep' | 'review'
+
 export interface AppCtx {
   scenario: Scenario | null
   setScenario: (s: Scenario) => void
-  runJob: (kind: 'run' | 'montecarlo' | 'sweep', s: Scenario) => Promise<void>
+  runJob: (kind: JobKind, s: Scenario, options?: unknown) => Promise<void>
+  busy: boolean
   mode: 'live' | 'demo'
 }
 
@@ -63,13 +71,13 @@ export default function App() {
       const r = parseHash()
       const shared = r.query.get('s')
       if (shared) {
-        try { setScenario(await decodeShare(shared)); return } catch { /* fall through */ }
+        try { setScenario(upgradeScenario(await decodeShare(shared))); return } catch { /* fall through */ }
       }
       const saved = localStorage.getItem(CURRENT_KEY)
       if (saved) {
         try {
           const s = JSON.parse(saved)
-          if (s && s.spacecraft && s.orbit) { setScenario(await upgrade(s)); return }
+          if (s && s.spacecraft && s.orbit) { setScenario(upgradeScenario(s)); return }
         } catch { /* ignore */ }
       }
       try {
@@ -81,14 +89,13 @@ export default function App() {
     })()
   }, [setScenario])
 
-  const runJob = useCallback(async (kind: 'run' | 'montecarlo' | 'sweep', s: Scenario) => {
+  const runJob = useCallback(async (kind: JobKind, s: Scenario, options?: unknown) => {
     setJobErr(null)
     try {
-      const start = kind === 'run' ? api.startRun : kind === 'montecarlo' ? api.startMc : api.startSweep
-      const { job_id } = await start(s)
+      const { job_id } = await (kind === 'review' ? api.startReview(s, options) : kind === 'run' ? api.startRun(s) : kind === 'montecarlo' ? api.startMc(s) : api.startSweep(s))
       const done = await waitForJob(job_id, setJob)
       setJob(null)
-      if (done.result_id) go(kind === 'run' ? `/run/${done.result_id}` : kind === 'montecarlo' ? `/mc/${done.result_id}` : `/sweep/${done.result_id}`)
+      if (done.result_id) go(`/${{ run: 'run', montecarlo: 'mc', sweep: 'sweep', review: 'review' }[kind]}/${done.result_id}`)
     } catch (e) {
       setJob(null)
       setJobErr(e instanceof ApiError ? e.message : String(e))
@@ -111,9 +118,9 @@ export default function App() {
     return <div className="boot"><div className="logo big">🛰️</div><p>Starting Armaan's Basilisk…</p></div>
   }
 
-  const ctx: AppCtx = { scenario, setScenario, runJob, mode: getMode() }
+  const ctx: AppCtx = { scenario, setScenario, runJob, mode: getMode(), busy: !!job }
   const nav = [
-    ['build', 'Build'], ['library', 'Library'], ['compare', 'Compare'], ['validation', 'Validation'], ['about', 'About'],
+    ['build', 'Build'], ['review', 'Review'], ['network', 'Stations'], ['constellation', 'Constellation'], ['licensing', 'Licensing'], ['firstdays', 'First days'], ['library', 'Library'], ['compare', 'Compare'], ['validation', 'Validation'], ['about', 'About'],
   ]
   const page = route.page === 'home' ? 'build' : route.page
 
@@ -130,7 +137,7 @@ export default function App() {
         <div className={`engine ${mode}`}>
           {mode === 'live' ? (
             <span title={version ? `Basilisk ${version.basilisk_version} · app ${version.version}` : ''}>
-              ● Engine connected{version?.basilisk_version ? ` · Basilisk ${version.basilisk_version}` : ''}
+              ● Engine connected
             </span>
           ) : (
             <>
@@ -166,8 +173,9 @@ armaans-basilisk serve --no-browser                    # engine on http://127.0.
 
       {job && (
         <div className="job-banner">
-          <span>{job.kind === 'run' ? 'Running Basilisk…' : job.kind === 'montecarlo' ? 'Monte Carlo' : 'Parameter sweep'}{' '}
+          <span>{job.kind === 'run' ? 'Running Basilisk…' : job.kind === 'montecarlo' ? 'Monte Carlo' : job.kind === 'review' ? 'Design review' : 'Parameter sweep'}{' '}
             {job.total > 1 ? `${job.done}/${job.total} runs` : ''} · {job.elapsed_s.toFixed(1)} s</span>
+          {job.kind !== 'run' && <button className="small" onClick={() => api.cancelJob(job.id).catch(() => {})}>Cancel</button>}
           <Progress value={job.total > 1 ? job.progress : Math.min(0.95, job.elapsed_s / 4)} />
         </div>
       )}
@@ -179,6 +187,11 @@ armaans-basilisk serve --no-browser                    # engine on http://127.0.
         {page === 'mc' && route.id && <MonteCarloPage id={route.id} ctx={ctx} />}
         {page === 'sweep' && route.id && <SweepPage id={route.id} ctx={ctx} />}
         {page === 'compare' && <Compare ids={route.id ? route.id.split(',') : []} />}
+        {page === 'review' && <Review id={route.id} ctx={ctx} />}
+        {page === 'network' && <Network ctx={ctx} />}
+        {page === 'constellation' && <Constellation ctx={ctx} />}
+        {page === 'licensing' && <Licensing ctx={ctx} />}
+        {page === 'firstdays' && <FirstDays ctx={ctx} />}
         {page === 'library' && <Library ctx={ctx} />}
         {page === 'validation' && <Validation />}
         {page === 'about' && <About />}
@@ -190,17 +203,4 @@ armaans-basilisk serve --no-browser                    # engine on http://127.0.
       </footer>
     </div>
   )
-}
-
-/** Fill in fields added after a scenario was saved in the browser (older localStorage copies). */
-async function upgrade(s: any): Promise<Scenario> {
-  s.targets ??= []
-  s.failures ??= []
-  s.sweep ??= { axes: [] }
-  s.spacecraft.comms ??= {
-    enabled: false, downlink_rate_kbps: 9.6, transmitter_power_W: 4, storage_capacity_MB: 1000, initial_storage_MB: 0,
-    housekeeping_kbps: 0.5, min_soc: 0, stations: null,
-  }
-  for (const l of s.spacecraft.loads ?? []) { l.min_soc ??= 0; l.data_rate_kbps ??= 0 }
-  return s
 }

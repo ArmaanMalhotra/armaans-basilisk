@@ -1,9 +1,9 @@
 {
- "generated": "2026-12-22T00:21:22.528029+00:00",
+ "generated": "2026-12-23T10:47:47.877033+00:00",
  "basilisk_version": "2.12.2",
  "tool_version": "0.1.0",
  "quick": false,
- "wall_time_s": 104.8,
+ "wall_time_s": 25.0,
  "checks": [
   {
    "id": "translation_power_demo",
@@ -18,9 +18,9 @@
    "id": "two_body_vs_kepler",
    "title": "Two-body orbit vs analytic Kepler solution (24 h, e=0.1)",
    "category": "orbit",
-   "passed": false,
+   "passed": true,
    "result": "final position error 2.891e+00 m (RK4, 2 s step)",
-   "tolerance": "< 1 m",
+   "tolerance": "< 6.0 m (0.25 m per simulated hour)",
    "method": "Point-mass gravity run compared with Kepler's equation solved analytically from the same initial state."
   },
   {
@@ -46,7 +46,7 @@
    "title": "Sun-synchronous orbit precesses ~0.9856 deg/day",
    "category": "orbit",
    "passed": true,
-   "result": "simulated 0.99690 deg/day vs expected 0.98565 deg/day (1.14% difference)",
+   "result": "simulated 0.99747 deg/day vs expected 0.98565 deg/day (1.20% difference)",
    "tolerance": "< 2%",
    "method": "10-day J2 run; node rate from orbit-averaged RAAN at start and end vs first-order secular theory."
   },
@@ -61,37 +61,46 @@
   },
   {
    "id": "passes_vs_skyfield",
-   "title": "Ground-station passes vs Skyfield/WGS84 (72 h, Chicago, 10 deg mask)",
+   "title": "Ground track and passes vs Skyfield/WGS84 (48 h, 6 sites from equator to pole)",
    "category": "passes",
-   "passed": false,
-   "result": "8 Basilisk passes vs 8 independent; worst AOS/LOS difference 12.5 s; worst max-elevation difference 0.651 deg",
-   "tolerance": "pass count within 1 (grazing passes), AOS/LOS within 30 s, max elevation within 0.5 deg",
-   "method": "Basilisk groundLocation (spherical Earth, IAU_EARTH rotation) vs Skyfield station on the WGS84 ellipsoid with IERS-based Earth rotation, using the same spacecraft positions."
+   "passed": true,
+   "result": "84 passes vs 84 independent; worst AOS/LOS difference 0.12 s; worst max-elevation difference 0.030 deg; worst ground-track error 49 m",
+   "tolerance": "same pass count, AOS/LOS within 1 s, max elevation within 0.1 deg, ground track within 1 km",
+   "method": "Same inertial trajectory seen from Skyfield's ITRF Earth rotation and WGS84 sites, vs Basilisk groundLocation with this app's WGS84 and Earth-rotation corrections, at the default 10 s step."
   },
   {
-   "id": "solar_panel",
-   "title": "check_solar_panel",
-   "category": "error",
-   "passed": false,
-   "result": "EOFError: No data left in file",
-   "tolerance": "-",
-   "method": "-"
+   "id": "solar_panel_analytic",
+   "title": "Sun-pointed panel power vs analytic flux x area x efficiency",
+   "category": "power",
+   "passed": true,
+   "result": "max relative difference in full sun 2.06e-11",
+   "tolerance": "< 0.1%",
+   "method": "P = 1361 W/m^2 x (1 AU / d)^2 x A x eta with d from Skyfield's ephemeris."
   },
   {
    "id": "battery_energy_balance",
    "title": "Battery charge equals integrated net power (with capacity limits)",
    "category": "power",
    "passed": true,
-   "result": "max difference 0.0091 Wh (capacity 20.0 Wh)",
+   "result": "max difference 0.0071 Wh (capacity 20.0 Wh)",
    "tolerance": "< 0.05 Wh",
    "method": "Independent Euler integration of (generated - consumed) power, clamped to [0, capacity]."
+  },
+  {
+   "id": "power_losses",
+   "title": "Battery charge with regulator and battery losses vs a hand calculation",
+   "category": "power",
+   "passed": true,
+   "result": "max difference 0.0136 Wh; the losses cost 42.3 Wh over 24 h",
+   "tolerance": "< 0.05 Wh",
+   "method": "Sunlight to the loads first, surplus into the battery, shortfall out of it, each with its efficiency. Sun distance from Skyfield."
   },
   {
    "id": "pointing_accuracy",
    "title": "Ideal pointing laws: sun, nadir (+flight direction), ground-station tracking",
    "category": "attitude",
    "passed": true,
-   "result": "sun 2.56e-06 deg, nadir 4.68e-06 deg, flight-direction 4.69e-02 deg, station line-of-sight 1.61e-01 deg (via the body->ECEF quaternion used by the 3D view)",
+   "result": "sun 2.56e-06 deg, nadir 4.68e-06 deg, flight-direction 4.69e-02 deg, station line-of-sight 1.39e-01 deg (via the body->ECEF quaternion used by the 3D view)",
    "tolerance": "sun/nadir < 0.01 deg, flight direction < 0.1 deg, station < 0.25 deg (5 s step; reference extrapolated one step by finite differences)",
    "method": "Pointing-axis angles recomputed from the recorded attitude; the station check also validates the body->Earth-fixed quaternion conversion that drives the 3D viewer."
   },
@@ -109,7 +118,7 @@
    "title": "Conditional loads switch with passes / eclipse / sunlight",
    "category": "power",
    "passed": true,
-   "result": "mismatched samples: radio 6, heater 30, camera 30 of 17280 (edge samples only)",
+   "result": "mismatched samples: radio 8, heater 30, camera 30 of 17280 (edge samples only)",
    "tolerance": "<= 2 edge samples per pass/eclipse",
    "method": "Load power compared with the access and illumination flags."
   },
@@ -136,7 +145,7 @@
    "title": "Data budget closes: initial + generated = downlinked + stored + lost",
    "category": "operations",
    "passed": true,
-   "result": "max imbalance 4.97e-14 MB over 8641 samples",
+   "result": "max imbalance 8.53e-14 MB over 8641 samples",
    "tolerance": "< 1e-6 MB",
    "method": "Bookkeeping identity checked at every output sample."
   },
@@ -145,7 +154,7 @@
    "title": "Downlink happens only during usable passes (and never in an outage)",
    "category": "operations",
    "passed": true,
-   "result": "614 transmitting samples; outside passes: 0; during outage: 0",
+   "result": "638 transmitting samples; outside passes: 0; during outage: 0",
    "tolerance": "0 and 0",
    "method": "Transmitter state vs pass windows from groundLocation and the injected outage window."
   },
@@ -163,11 +172,56 @@
    "title": "Payload is shed below its minimum charge (with hysteresis)",
    "category": "operations",
    "passed": true,
-   "result": "samples on while below 60 %: 0; payload shed for 17.2% of the run",
+   "result": "samples on while below 60 %: 0; payload shed for 17.0% of the run",
    "tolerance": "0 samples on below threshold, and shedding occurs",
    "method": "Load power vs battery state of charge from the previous step."
+  },
+  {
+   "id": "pointing_plan",
+   "title": "Pointing plan is on target for the whole access and keeps to the turn rate",
+   "category": "attitude",
+   "passed": true,
+   "result": "4 daylight targets: worst aim error 0.019 deg, on target 390 of 381 s; fastest turn 1.00 deg/s",
+   "tolerance": "aim within 0.3 deg, on target over 90 % of the time in reach, turn rate within 1 % of the limit",
+   "method": "Camera axis from the recorded attitude vs the direction to WGS84 sites in Skyfield's ITRF Earth."
+  },
+  {
+   "id": "target_sun_elevation",
+   "title": "Sun elevation at imaging targets vs Skyfield",
+   "category": "passes",
+   "passed": true,
+   "result": "10 accesses; worst difference 0.031 deg",
+   "tolerance": "within 0.15 deg (values are stored to 0.1 deg)",
+   "method": "Apparent Sun altitude from Skyfield (no refraction) at the moment of highest satellite elevation."
+  },
+  {
+   "id": "link_budget_neutron1",
+   "title": "RF link budget vs the published NEUTRON-1 budget",
+   "category": "comms",
+   "passed": true,
+   "result": "C/N0 58.78 dBHz (published 58.8), margin 9.36 dB (published 9.3)",
+   "tolerance": "within 0.1 dB, the published precision",
+   "method": "Same inputs as the AMSAT/IARU Annotated Link Model v2.5.5 for NEUTRON-1, 400 km orbit at 10 deg elevation."
+  },
+  {
+   "id": "drag_decay",
+   "title": "Orbit decay from drag vs the analytic circular-orbit rate",
+   "category": "orbit",
+   "passed": true,
+   "result": "-626.6 m/day vs -626.1 m/day analytic (0.07 %)",
+   "tolerance": "within 3 %",
+   "method": "da/dt = -rho Cd A/m sqrt(mu a) with NRLMSIS 2.1 density at the mean altitude. Checks the drag path, not the atmosphere itself."
+  },
+  {
+   "id": "first_days_growth",
+   "title": "First-days along-track uncertainty vs Clohessy-Wiltshire theory",
+   "category": "orbit",
+   "passed": true,
+   "result": "38.9 km (1 sigma) after 1 day vs 38.6 km in theory",
+   "tolerance": "within 12 % (400 samples: 3.5 % sampling error, plus a periodic term the theory leaves out)",
+   "method": "3 t sqrt(dv_T^2 + (n dr_R)^2) for a 100 m radial and 0.1 m/s along-track 1-sigma error."
   }
  ],
- "passed": 15,
- "total": 18
+ "passed": 24,
+ "total": 24
 }

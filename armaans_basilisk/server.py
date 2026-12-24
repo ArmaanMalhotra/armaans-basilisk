@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import os
 import threading
@@ -10,9 +11,11 @@ import time
 import traceback
 import urllib.request
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from importlib import resources
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 from fastapi import Body, FastAPI, HTTPException
@@ -21,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from . import APP_NAME, __version__, exports, montecarlo, storage
-from .schema import SCHEMA_VERSION, Scenario, scenario_json_schema
+from .schema import SCHEMA_VERSION, TEXTBOOK_LOSSES, Scenario, scenario_json_schema
 from .trust import trust_labels
 
 PKG = Path(__file__).parent
@@ -33,11 +36,38 @@ HOSTED_UI = "https://armaanmalhotra.github.io/armaans-basilisk/"
 app = FastAPI(title=APP_NAME, version=__version__)
 
 
-# The hosted (GitHub Pages) UI can talk to an engine running on the user's own machine.
-# Allow cross-origin calls plus Chrome's Private Network Access preflight.
+# The hosted (GitHub Pages) UI can talk to an engine running on the user's own machine; other websites cannot.
+# Requests must also be addressed to localhost or a plain IP address, which stops a website from pointing its own
+# domain name at this machine. ARMAANS_BASILISK_ORIGINS adds origins (comma separated), e.g. for a reverse proxy.
+ALLOWED_ORIGINS = {"https://" + urlsplit(HOSTED_UI).netloc} | {
+    o.strip().rstrip("/") for o in os.environ.get("ARMAANS_BASILISK_ORIGINS", "").split(",") if o.strip()}
+
+
+def _local_name(netloc: str) -> bool:
+    try:
+        host = urlsplit("//" + netloc).hostname or ""
+        if host == "localhost" or host.endswith(".localhost"):
+            return True
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def _origin_ok(origin: str, host: str) -> bool:
+    p = urlsplit(origin)
+    return (origin in ALLOWED_ORIGINS or p.netloc == host
+            or (p.scheme in ("http", "https") and p.hostname in ("localhost", "127.0.0.1", "::1")))
+
+
 @app.middleware("http")
-async def _cors(request, call_next):
-    origin = request.headers.get("origin")
+async def _guard(request, call_next):
+    origin, host = request.headers.get("origin"), request.headers.get("host", "")
+    if not _local_name(host) and not any(urlsplit(o).netloc == host for o in ALLOWED_ORIGINS):
+        return JSONResponse({"detail": f"This engine does not answer to the host name '{host}'"}, 403)
+    if origin and not _origin_ok(origin, host):
+        return JSONResponse({"detail": f"{origin} is not allowed to use this engine"}, 403)
+    # Allow cross-origin calls plus Chrome's Private Network Access preflight.
     if request.method == "OPTIONS":
         resp = Response(status_code=204)
     else:
@@ -51,17 +81,36 @@ async def _cors(request, call_next):
         resp.headers["Access-Control-Max-Age"] = "600"
     return resp
 
+
+@app.exception_handler(storage.BadName)
+async def _bad_name(request, exc):
+    return JSONResponse({"detail": "Not found"}, 404)
+
 _executor: ProcessPoolExecutor | None = None
+_executor_lock = threading.Lock()
 _jobs: dict[str, dict] = {}
 _jobs_lock = threading.Lock()
 
 
 def executor() -> ProcessPoolExecutor:
+    """The shared worker pool. A pool whose worker crashed refuses all further work, so it is replaced."""
     global _executor
-    if _executor is None:
-        n = int(os.environ.get("ARMAANS_BASILISK_WORKERS", max(1, (os.cpu_count() or 2) - 1)))
-        _executor = ProcessPoolExecutor(max_workers=n, initializer=montecarlo._worker_init)
-    return _executor
+    with _executor_lock:
+        if _executor is None or getattr(_executor, "_broken", False):
+            n = int(os.environ.get("ARMAANS_BASILISK_WORKERS", max(1, (os.cpu_count() or 2) - 1)))
+            _executor = ProcessPoolExecutor(max_workers=n, initializer=montecarlo._worker_init)
+            _executor.shared = True  # Monte Carlo batches leave one worker free on a shared pool
+        return _executor
+
+
+def _message(e: BaseException) -> str:
+    if isinstance(e, BrokenProcessPool):
+        return "The simulation process crashed. Check for extreme inputs; the engine has recovered and can run again."
+    return str(e) if isinstance(e, (ValueError, SimulationError)) else f"{type(e).__name__}: {e}"
+
+
+class SimulationError(RuntimeError):
+    """A failure inside Basilisk, as plain text (its own exceptions cannot travel between processes)."""
 
 
 @app.on_event("shutdown")
@@ -73,11 +122,22 @@ def _shutdown():
 # ------------------------------------------------------------------------- helpers
 def parse_scenario(data: Any) -> Scenario:
     if isinstance(data, str):
-        data = yaml.safe_load(data)
+        try:
+            data = yaml.safe_load(data)
+        except yaml.YAMLError as e:
+            raise HTTPException(422, detail=[{"loc": "file", "msg": f"Not valid YAML/JSON: {e}"}])
     try:
         return Scenario.model_validate(data)
     except ValidationError as e:
-        raise HTTPException(422, detail=[{"loc": ".".join(str(x) for x in err["loc"]), "msg": err["msg"]}
+        raise HTTPException(422, detail=[{"loc": ".".join(str(x) for x in err["loc"]), "msg": err["msg"].removeprefix("Value error, ")}
+                                         for err in e.errors()])
+
+
+def _options(model, data):
+    try:
+        return model.model_validate(data or {})
+    except ValidationError as e:
+        raise HTTPException(422, detail=[{"loc": "options." + ".".join(str(x) for x in err["loc"]), "msg": err["msg"].removeprefix("Value error, ")}
                                          for err in e.errors()])
 
 
@@ -92,9 +152,23 @@ def _run_job(scenario_json: dict) -> dict:
     from .engine import run_scenario
 
     sc = Scenario.model_validate(scenario_json)
-    r = run_scenario(sc)
+    try:
+        r = run_scenario(sc)
+    except ValueError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise SimulationError(f"{type(e).__name__}: {e}") from None
     rid = storage.save_run(r, trust_labels(sc, validation_report()))
     return {"run_id": rid, "summary": r.summary}
+
+
+def _first_days_job(scenario_json: dict, options: dict) -> dict:
+    from . import firstdays as f
+
+    res = f.first_days(Scenario.model_validate(scenario_json), f.FirstDays.model_validate(options))
+    files = {"oem": f.to_oem_cov(res), "itc": f.to_modified_itc(res)}
+    res.pop("ephemeris")
+    return {**res, "files": files}
 
 
 def _new_job(kind: str) -> str:
@@ -108,6 +182,13 @@ def _new_job(kind: str) -> str:
 def _update(jid: str, **kw):
     with _jobs_lock:
         _jobs[jid].update(kw)
+
+
+def _progress(jid: str, i: int, n: int):
+    with _jobs_lock:
+        _jobs[jid].update(done=i, total=n, progress=i / n)
+        if _jobs[jid].get("cancel"):
+            raise montecarlo.Cancelled
 
 
 # ------------------------------------------------------------------------------ meta
@@ -126,7 +207,7 @@ def schema():
 
 @app.get("/api/defaults")
 def defaults():
-    return Scenario().model_dump(mode="json")
+    return Scenario(spacecraft={"power_losses": TEXTBOOK_LOSSES}).model_dump(mode="json")
 
 
 @app.post("/api/validate")
@@ -146,6 +227,82 @@ def validate(data: Any = Body(...)):
     return {"ok": True, "orbit": info, "trust": trust_labels(sc, validation_report())}
 
 
+@app.post("/api/licensing")
+def licensing(data: Any = Body(...)):
+    from .licensing import assess
+
+    sc = parse_scenario(data)
+    try:
+        return assess(sc)
+    except ValueError as e:
+        raise HTTPException(422, detail=[{"loc": "orbit", "msg": str(e)}])
+
+
+@app.post("/api/separation_state")
+def separation_state(data: dict = Body(...)):
+    """Parse a launch provider's separation-state report: {text, year?} -> [{name, epoch_utc, position_m, ...}]."""
+    from .firstdays import parse_opm
+
+    try:
+        return parse_opm(str(data.get("text", "")), int(data["year"]) if data.get("year") else None)
+    except (TypeError, ValueError, OverflowError, AttributeError) as e:
+        raise HTTPException(422, detail=[{"loc": "report", "msg": str(e)}])
+
+
+@app.post("/api/firstdays")
+async def firstdays(data: dict = Body(...)):
+    """{scenario, options} -> pass predictions with uncertainty, covariance growth and ephemeris files."""
+    from .firstdays import FirstDays
+
+    sc = parse_scenario(data.get("scenario"))
+    fd = _options(FirstDays, data.get("options"))
+    try:
+        return await asyncio.get_running_loop().run_in_executor(
+            executor(), _first_days_job, sc.model_dump(mode="json"), fd.model_dump(mode="json"))
+    except (ValueError, BrokenProcessPool) as e:
+        raise HTTPException(422, detail=[{"loc": "orbit", "msg": _message(e)}])
+
+
+def _network_job(scenario_json: dict, options: dict) -> dict:
+    from . import network as nw
+
+    return nw.plan_network(Scenario.model_validate(scenario_json), nw.NetworkOptions.model_validate(options))
+
+
+@app.post("/api/network")
+async def network(data: dict = Body(...)):
+    """{scenario, options} -> the best sets of ground stations, with data delivered, data age and cost."""
+    from .network import NetworkOptions
+
+    sc = parse_scenario(data.get("scenario"))
+    opt = _options(NetworkOptions, data.get("options"))
+    try:
+        return await asyncio.get_running_loop().run_in_executor(
+            executor(), _network_job, sc.model_dump(mode="json"), opt.model_dump(mode="json"))
+    except (ValueError, BrokenProcessPool) as e:
+        raise HTTPException(422, detail=[{"loc": "network", "msg": _message(e)}])
+
+
+def _constellation_job(scenario_json: dict, options: dict) -> dict:
+    from . import constellation as k
+
+    return k.size_constellation(Scenario.model_validate(scenario_json), k.ConstellationOptions.model_validate(options))
+
+
+@app.post("/api/constellation")
+async def constellation(data: dict = Body(...)):
+    """{scenario, options} -> revisit of the scenario's imaging targets for every number of planes and satellites."""
+    from .constellation import ConstellationOptions
+
+    sc = parse_scenario(data.get("scenario"))
+    opt = _options(ConstellationOptions, data.get("options"))
+    try:
+        return await asyncio.get_running_loop().run_in_executor(
+            executor(), _constellation_job, sc.model_dump(mode="json"), opt.model_dump(mode="json"))
+    except (ValueError, BrokenProcessPool) as e:
+        raise HTTPException(422, detail=[{"loc": "constellation", "msg": _message(e)}])
+
+
 @app.post("/api/yaml")
 def to_yaml(data: Any = Body(...)):
     sc = parse_scenario(data)
@@ -160,6 +317,25 @@ def parse(text: str = Body(..., media_type="text/plain")):
     except yaml.YAMLError as e:
         raise HTTPException(422, detail=[{"loc": "file", "msg": f"Not valid YAML/JSON: {e}"}])
     return parse_scenario(data).model_dump(mode="json")
+
+
+@app.post("/api/import")
+def import_file(text: str = Body(..., media_type="text/plain")):
+    """Open a file: a scenario (YAML or JSON) or a Satsheet project. Returns the scenario and notes on what was converted."""
+    from .satsheet import is_satsheet, to_scenario
+
+    try:
+        data = json.loads(text) if text.lstrip().startswith("{") else yaml.safe_load(text)
+    except (yaml.YAMLError, ValueError, RecursionError) as e:
+        raise HTTPException(422, detail=[{"loc": "file", "msg": f"Not valid YAML/JSON: {e}"}])
+    if not is_satsheet(data):
+        return {"source": "scenario", "scenario": parse_scenario(data).model_dump(mode="json"), "notes": []}
+    try:
+        return {"source": "Satsheet", **to_scenario(data)}
+    except ValidationError as e:
+        raise HTTPException(422, detail=[{"loc": ".".join(map(str, x["loc"])), "msg": x["msg"]} for x in e.errors()])
+    except ValueError as e:
+        raise HTTPException(422, detail=[{"loc": "file", "msg": str(e)}])
 
 
 @app.get("/api/examples")
@@ -226,7 +402,7 @@ async def start_run(data: Any = Body(...)):
             res = f.result()
             _update(jid, status="done", progress=1.0, done=1, result_id=res["run_id"])
         except Exception as e:  # noqa: BLE001
-            _update(jid, status="error", error=f"{type(e).__name__}: {e}")
+            _update(jid, status="error", error=_message(e))
 
     fut.add_done_callback(done)
     return {"job_id": jid}
@@ -238,8 +414,7 @@ async def start_mc(data: Any = Body(...)):
     try:
         if not sc.monte_carlo.dispersions:
             raise ValueError("Add at least one dispersion to run a Monte Carlo")
-        for d in sc.monte_carlo.dispersions:
-            montecarlo.nominal_value(sc, d.parameter)
+        montecarlo.check_effective(sc, [d.parameter for d in sc.monte_carlo.dispersions])
     except ValueError as e:
         raise HTTPException(422, detail=[{"loc": "monte_carlo", "msg": str(e)}])
     jid = _new_job("montecarlo")
@@ -248,12 +423,14 @@ async def start_mc(data: Any = Body(...)):
     def work():
         try:
             res = montecarlo.run_monte_carlo(sc, executor=executor(),
-                                             progress=lambda i, n: _update(jid, done=i, total=n, progress=i / n))
+                                             progress=lambda i, n: _progress(jid, i, n))
             mid = storage.save_mc(sc.model_dump(mode="json"), res)
             _update(jid, status="done", progress=1.0, result_id=mid)
+        except montecarlo.Cancelled:
+            _update(jid, status="cancelled", error="Cancelled")
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
-            _update(jid, status="error", error=f"{type(e).__name__}: {e}")
+            _update(jid, status="error", error=_message(e))
 
     threading.Thread(target=work, daemon=True).start()
     return {"job_id": jid}
@@ -272,12 +449,14 @@ async def start_sweep(data: Any = Body(...)):
     def work():
         try:
             res = montecarlo.run_sweep(sc, executor=executor(),
-                                       progress=lambda i, n: _update(jid, done=i, total=n, progress=i / n))
+                                       progress=lambda i, n: _progress(jid, i, n))
             sid = storage.save_sweep(sc.model_dump(mode="json"), res)
             _update(jid, status="done", progress=1.0, result_id=sid)
+        except montecarlo.Cancelled:
+            _update(jid, status="cancelled", error="Cancelled")
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
-            _update(jid, status="error", error=f"{type(e).__name__}: {e}")
+            _update(jid, status="error", error=_message(e))
 
     threading.Thread(target=work, daemon=True).start()
     return {"job_id": jid}
@@ -316,6 +495,77 @@ def del_sweep(sid: str):
     return {"ok": True}
 
 
+def _review_map(cases, on_done):
+    got = montecarlo.run_pool(executor(), _indexed_variant, [(i, c) for i, c in enumerate(cases)], lambda i, n: on_done())
+    return [r for _, r in sorted(got, key=lambda x: x[0])]
+
+
+def _indexed_variant(i: int, case: dict):
+    from .review import run_variant
+
+    return i, run_variant(case)
+
+
+@app.post("/api/review")
+async def start_review(data: dict = Body(...)):
+    """{scenario, options} -> a job that runs the design-review cases."""
+    from . import review
+
+    sc = parse_scenario(data.get("scenario"))
+    opt = _options(review.ReviewOptions, data.get("options"))
+    try:
+        total = len(review.first_cases(review.base_scenario(sc, opt)[0], opt)) + 4
+    except ValueError as e:
+        raise HTTPException(422, detail=[{"loc": "scenario", "msg": _message(e)}])
+    jid = _new_job("review")
+    _update(jid, total=total)
+
+    def work():
+        try:
+            res = review.run_review(sc, opt, _review_map, progress=lambda i, n: _progress(jid, i, n))
+            vid = storage.save_review(sc.model_dump(mode="json"), res)
+            _update(jid, status="done", progress=1.0, result_id=vid)
+        except montecarlo.Cancelled:
+            _update(jid, status="cancelled", error="Cancelled")
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            _update(jid, status="error", error=_message(e))
+
+    threading.Thread(target=work, daemon=True).start()
+    return {"job_id": jid}
+
+
+@app.get("/api/review")
+def reviews():
+    return storage.list_reviews()
+
+
+@app.get("/api/review/{vid}")
+def get_review(vid: str):
+    try:
+        return storage.load_review(vid)
+    except (FileNotFoundError, ValueError):
+        raise HTTPException(404, "Review not found")
+
+
+@app.get("/api/review/{vid}/report")
+def review_report(vid: str):
+    from .engine import provenance
+    from .review import to_html
+
+    m = get_review(vid)
+    sc = Scenario.model_validate(m["scenario"])
+    prov = {**provenance(sc, 0.0), "run_utc": m["created_utc"]}
+    return Response(to_html(m, sc, trust_labels(sc, validation_report()), prov), media_type="text/html",
+                    headers={"Content-Disposition": f'attachment; filename="{vid}.html"'})
+
+
+@app.delete("/api/review/{vid}")
+def del_review(vid: str):
+    storage.delete_review(vid)
+    return {"ok": True}
+
+
 @app.get("/api/jobs/{jid}")
 def job(jid: str):
     with _jobs_lock:
@@ -323,6 +573,19 @@ def job(jid: str):
         if not j:
             raise HTTPException(404)
         return {**j, "elapsed_s": round(time.time() - j["started"], 2)}
+
+
+@app.delete("/api/jobs/{jid}")
+def cancel_job(jid: str):
+    """Stop a Monte Carlo batch or sweep. Cases already running finish first (seconds)."""
+    with _jobs_lock:
+        j = _jobs.get(jid)
+        if not j:
+            raise HTTPException(404)
+        if j["kind"] == "run":
+            raise HTTPException(409, "A single run cannot be cancelled")
+        j["cancel"] = True
+        return {"ok": True}
 
 
 # ------------------------------------------------------------------------------- runs

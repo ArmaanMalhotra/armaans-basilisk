@@ -10,7 +10,7 @@ import numpy as np
 
 from .engine import RunResult
 
-SCALAR_ORDER = ["soc", "battery_Wh", "generated_W", "consumed_W", "net_power_W", "wheels_W", "illumination",
+SCALAR_ORDER = ["soc", "battery_Wh", "generated_W", "consumed_W", "losses_W", "net_power_W", "wheels_W", "illumination",
                 "altitude_km", "beta_angle_deg", "pointing_axis_sun_angle_deg", "pointing_axis_nadir_angle_deg",
                 "pointing_error_deg", "body_rate_deg_s", "lat_deg", "lon_deg"]
 
@@ -31,7 +31,8 @@ def to_csv(r: RunResult) -> str:
            ("q_body_to_ecef_xyzw", "qx,qy,qz,qw")]
     vec = [(k, h) for k, h in vec if k in r.series]
     buf = io.StringIO()
-    buf.write("utc,t_s," + ",".join(keys) + "".join("," + h for _, h in vec) + "\n")
+    heads = ['"' + k.replace('"', '""') + '"' if any(c in k for c in ',"\n\r') else k for k in keys]
+    buf.write("utc,t_s," + ",".join(heads) + "".join("," + h for _, h in vec) + "\n")
     for i, t in enumerate(r.t):
         row = [_iso(r, t) + "Z", f"{t:.3f}"] + [f"{r.series[k][i]:.9g}" for k in keys]
         for k, _ in vec:
@@ -48,6 +49,9 @@ def decimate_idx(n: int, max_points: int) -> np.ndarray:
 
 def minmax_decimate(t: np.ndarray, y: np.ndarray, max_points: int):
     """Keep the min and max of each bucket so short dips (e.g. battery minima) survive decimation."""
+    ok = np.isfinite(y)
+    if not ok.all():  # e.g. link margin outside passes
+        t, y = t[ok], y[ok]
     n = len(t)
     if n <= max_points:
         return t, y
@@ -99,8 +103,7 @@ def viz_payload(r: RunResult, max_points: int = 4000) -> dict:
 
 def to_czml(r: RunResult, max_points: int = 5000) -> list:
     idx = decimate_idx(len(r.t), max_points)
-    start = r.start_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
-    end = (r.start_utc + timedelta(seconds=float(r.t[-1]))).strftime("%Y-%m-%dT%H:%M:%SZ")
+    start, end = _iso(r, 0.0) + "Z", _iso(r, r.t[-1]) + "Z"
     interval = f"{start}/{end}"
     name = r.scenario["spacecraft"]["name"]
     pos = []
@@ -145,15 +148,21 @@ def to_czml(r: RunResult, max_points: int = 5000) -> list:
     return doc
 
 
+def _one_line(s: str) -> str:
+    """CCSDS values and comments are single-line printable ASCII."""
+    return " ".join(s.encode("ascii", "replace").decode().split()) or "UNNAMED"
+
+
 def _ccsds_header(kind: str) -> str:
     from datetime import datetime, timezone
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
-    return f"CCSDS_{kind}_VERS = 2.0\nCREATION_DATE = {now}\nORIGINATOR = ARMAANS_BASILISK\n\n"
+    vers = "1.0" if kind == "AEM" else "2.0"  # the AEM keywords used here are those of version 1.0
+    return f"CCSDS_{kind}_VERS = {vers}\nCREATION_DATE = {now}\nORIGINATOR = ARMAANS_BASILISK\n\n"
 
 
 def to_oem(r: RunResult) -> str:
-    name = r.scenario["spacecraft"]["name"]
+    name = _one_line(r.scenario["spacecraft"]["name"])
     out = [_ccsds_header("OEM"), "META_START",
            f"OBJECT_NAME = {name}", f"OBJECT_ID = {name}", "CENTER_NAME = EARTH", "REF_FRAME = EME2000",
            "TIME_SYSTEM = UTC", f"START_TIME = {_iso(r, r.t[0])}", f"STOP_TIME = {_iso(r, r.t[-1])}",
@@ -166,7 +175,7 @@ def to_oem(r: RunResult) -> str:
 
 
 def to_aem(r: RunResult) -> str:
-    name = r.scenario["spacecraft"]["name"]
+    name = _one_line(r.scenario["spacecraft"]["name"])
     s = r.series["sigma_BN"]
     s2 = np.sum(s * s, axis=1)
     b0 = (1 - s2) / (1 + s2)

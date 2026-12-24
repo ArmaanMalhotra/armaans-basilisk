@@ -24,7 +24,7 @@ from .engine import RunResult
 
 def home() -> Path:
     p = Path(os.environ.get("ARMAANS_BASILISK_HOME", Path.home() / "ArmaansBasilisk"))
-    for sub in ("scenarios", "runs", "montecarlo", "sweeps"):
+    for sub in ("scenarios", "runs", "montecarlo", "sweeps", "reviews"):
         (p / sub).mkdir(parents=True, exist_ok=True)
     return p
 
@@ -38,9 +38,14 @@ def new_id(prefix: str) -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + prefix + secrets.token_hex(3)
 
 
+class BadName(ValueError):
+    """An id that is not a plain file name."""
+
+
 def _safe(name: str) -> str:
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+", name) or ".." in name:
-        raise ValueError("Invalid name")
+    # must start with a letter or digit: "." alone would name the whole folder
+    if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", name) or ".." in name:
+        raise BadName("Invalid name")
     return name
 
 
@@ -50,8 +55,21 @@ def dump_yaml(data: dict) -> str:
 
 # ------------------------------------------------------------------------ scenarios
 def save_scenario(data: dict) -> str:
-    name = slug(data.get("name", "scenario"))
-    (home() / "scenarios" / f"{name}.yaml").write_text(dump_yaml(data))
+    """Saving again under the same name updates the file; a different name never overwrites it, even if both
+    shorten to the same file name (long names, punctuation, non-Latin scripts)."""
+    base, k = slug(data.get("name", "scenario")), 1
+    while True:
+        name = base if k == 1 else f"{base}-{k}"
+        f = home() / "scenarios" / f"{name}.yaml"
+        if not f.exists():
+            break
+        try:
+            if (yaml.safe_load(f.read_text()) or {}).get("name") == data.get("name"):
+                break
+        except (yaml.YAMLError, AttributeError, UnicodeDecodeError):
+            pass  # unreadable file: leave it alone
+        k += 1
+    f.write_text(dump_yaml(data))
     return name
 
 
@@ -86,7 +104,7 @@ def save_run(r: RunResult, trust: list) -> str:
         "passes": r.passes, "eclipses": r.eclipses, "meta": r.meta, "provenance": r.provenance,
         "station_info": r.station_info, "trust": trust,
     }
-    (d / "result.json").write_text(json.dumps(meta, indent=1, default=float))
+    (d / "result.json").write_text(json.dumps(meta, indent=1, default=float, allow_nan=False))
     np.savez_compressed(d / "series.npz", t=r.t, **{k.replace(":", "__COLON__"): v for k, v in r.series.items()})
     return rid
 
@@ -131,7 +149,7 @@ def save_mc(scenario: dict, result: dict) -> str:
     d.mkdir(parents=True)
     (d / "scenario.yaml").write_text(dump_yaml(scenario))
     result = {"id": mid, "scenario": scenario, "created_utc": datetime.now(timezone.utc).isoformat(), **result}
-    (d / "result.json").write_text(json.dumps(result, default=float))
+    (d / "result.json").write_text(json.dumps(result, default=float, allow_nan=False))
     return mid
 
 
@@ -166,7 +184,7 @@ def save_sweep(scenario: dict, result: dict) -> str:
     d.mkdir(parents=True)
     (d / "scenario.yaml").write_text(dump_yaml(scenario))
     result = {"id": sid, "scenario": scenario, "created_utc": datetime.now(timezone.utc).isoformat(), **result}
-    (d / "result.json").write_text(json.dumps(result, default=float))
+    (d / "result.json").write_text(json.dumps(result, default=float, allow_nan=False))
     return sid
 
 
@@ -192,3 +210,33 @@ def list_sweeps() -> list[dict]:
 
 def delete_sweep(sid: str) -> None:
     shutil.rmtree(home() / "sweeps" / _safe(sid), ignore_errors=True)
+
+
+# ------------------------------------------------------------------------ design reviews
+def save_review(scenario: dict, result: dict) -> str:
+    vid = new_id("rv")
+    d = home() / "reviews" / vid
+    d.mkdir(parents=True)
+    (d / "scenario.yaml").write_text(dump_yaml(scenario))
+    result = {"id": vid, "scenario": scenario, "created_utc": datetime.now(timezone.utc).isoformat(), **result}
+    (d / "result.json").write_text(json.dumps(result, default=float, allow_nan=False))
+    return vid
+
+
+def load_review(vid: str) -> dict:
+    return json.loads((home() / "reviews" / _safe(vid) / "result.json").read_text())
+
+
+def list_reviews() -> list[dict]:
+    out = []
+    for d in sorted((home() / "reviews").iterdir(), reverse=True):
+        try:
+            m = json.loads((d / "result.json").read_text())
+            out.append({"id": m["id"], "name": m["scenario"]["name"], "created_utc": m["created_utc"], **m["stats"]})
+        except (OSError, ValueError, KeyError):
+            continue
+    return out
+
+
+def delete_review(vid: str) -> None:
+    shutil.rmtree(home() / "reviews" / _safe(vid), ignore_errors=True)

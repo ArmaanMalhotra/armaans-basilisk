@@ -1,4 +1,4 @@
-import type { DispersionParam, GroundStation, SolarPanel, Vec3 } from './types'
+import type { DispersionParam, GroundStation, RfLink, Scenario, SolarPanel, Vec3 } from './types'
 
 // ------------------------------------------------------------------ share links
 function b64urlEncode(bytes: Uint8Array): string {
@@ -47,7 +47,7 @@ export const fmt = (v: unknown, digits = 2): string => {
   return String(v)
 }
 export const pct = (v: number | null | undefined, digits = 1) => (v === null || v === undefined ? '—' : `${(v * 100).toFixed(digits)}%`)
-export const utcShort = (iso: string) => iso.replace('T', ' ').replace(/\.\d+Z?$/, '').replace(/Z$/, '') + ' UTC'
+export const utcShort = (iso: string) => iso.replace('T', ' ').replace(/(\.\d+)?(Z|\+00:00)?$/, '') + ' UTC'
 
 // ------------------------------------------------------------------ flatten for diffs
 export function flatten(obj: any, prefix = '', out: Record<string, string> = {}): Record<string, string> {
@@ -81,6 +81,19 @@ export const FORM_DIMS: Record<string, Vec3> = {
   '6U': [0.2, 0.1, 0.34],
   '12U': [0.2, 0.2, 0.34],
   custom: [0.3, 0.3, 0.3],
+}
+
+/** Average cross-section of a tumbling body: a quarter of its surface, panels larger than their face taken as deployed. Same as licensing.py. */
+export function tumblingArea(sc: Scenario['spacecraft']): number | null {
+  const d = { '1U': [0.1, 0.1, 0.1135], '3U': [0.1, 0.1, 0.3405], '6U': [0.2263, 0.1, 0.366], '12U': [0.2263, 0.2263, 0.366] }[sc.form_factor as string]
+  if (!d) return null
+  const [x, y, z] = d, face = [y * z, x * z, x * y], sides: Record<string, number> = {}, wings = [0, 0, 0]
+  for (const p of sc.solar_panels) {
+    const n = p.normal_body.map(Math.abs), k = n.indexOf(Math.max(...n)), key = `${k}${p.normal_body[k] > 0}`
+    sides[key] = (sides[key] ?? 0) + p.area_m2
+    wings[k] = Math.max(wings[k], sides[key] - face[k])
+  }
+  return Number(((2 * (face[0] + face[1] + face[2]) + 2 * (wings[0] + wings[1] + wings[2])) / 4).toPrecision(2))
 }
 
 export const AXES: { label: string; v: Vec3 }[] = [
@@ -130,6 +143,36 @@ export const STATION_PRESETS: GroundStation[] = [
   { name: 'Santiago', lat_deg: -33.45, lon_deg: -70.67, alt_m: 570, min_elevation_deg: 10 },
   { name: 'McMurdo', lat_deg: -77.85, lon_deg: 166.67, alt_m: 10, min_elevation_deg: 5 },
 ]
+
+// Same defaults as armaans_basilisk/schema.py (RfLink)
+export const DEFAULT_LINK: RfLink = {
+  frequency_MHz: 2245, tx_power_W: 1, tx_line_loss_dB: 1, tx_gain_dBi: 6, antenna_axis_body: [0, 0, 1], antenna_beamwidth_deg: 80,
+  tx_pointing_loss_dB: 0, polarization_loss_dB: 0.5, atmospheric_loss_dB: null, ionospheric_loss_dB: 0.1, rain_loss_dB: 0, other_loss_dB: 0,
+  station_g_over_t_dBK: 10, implementation_loss_dB: 1.5, required_margin_dB: 3, protocol_efficiency: 0.9, occupied_bandwidth_kHz: 2000,
+  modes: [{ rate_kbps: 1000, required_ebn0_dB: 4.5 }],
+}
+// [information bits per symbol, ideal Es/N0 dB], ETSI EN 302 307-1 V1.4.1 table 13 (PER 1e-7, long frames, no pilots):
+// QPSK 1/4, 1/2, 3/4; 8PSK 3/4; 16APSK 3/4; 32APSK 3/4
+export const DVB_S2: [number, number][] = [
+  [0.490243, -2.35], [0.988858, 1.0], [1.487473, 4.03], [2.228124, 7.91], [2.966728, 10.21], [3.703295, 12.73],
+]
+
+/** Fill in fields added after a scenario was saved in the browser or shared as a link. */
+export function upgradeScenario(s: any) {
+  s.targets ??= []
+  s.failures ??= []
+  s.sweep ??= { axes: [] }
+  s.mission ??= {}
+  s.spacecraft.attitude.plan ??= []
+  s.spacecraft.attitude.slew_rate_deg_s ??= 1
+  s.mission = { primary_mission_years: 2, collision_avoidance: false, propulsive_disposal: false, smallest_dimension_cm: 10,
+    satellites_in_application: 1, disposal_drag_area_m2: null, ...s.mission }
+  s.spacecraft.comms = { enabled: false, downlink_rate_kbps: 9.6, transmitter_power_W: 4, storage_capacity_MB: 1000, initial_storage_MB: 0,
+    housekeeping_kbps: 0.5, min_soc: 0, stations: null, acquisition_s: 0, link: null, ...s.spacecraft.comms }
+  if (s.spacecraft.comms.link) s.spacecraft.comms.link = { ...DEFAULT_LINK, ...s.spacecraft.comms.link }
+  for (const l of s.spacecraft.loads ?? []) { l.min_soc ??= 0; l.data_rate_kbps ??= 0 }
+  return s
+}
 
 export const DISPERSION_INFO: Record<DispersionParam, string> = {
   'battery.initial_soc': 'Battery charge at the start (0–1).',

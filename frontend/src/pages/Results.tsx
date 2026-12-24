@@ -56,17 +56,25 @@ export default function Results({ id, ctx }: { id: string; ctx: AppCtx }) {
         <Stat label="Lowest battery charge" value={pct(s.min_soc)} tone={s.battery_alarm ? 'bad' : s.min_soc < s.soc_alarm_threshold + 0.1 ? 'warn' : 'good'}
           sub={`alarm below ${pct(s.soc_alarm_threshold, 0)}${s.battery_alarm ? ` · ${fmt(s.hours_below_alarm, 2)} h below` : ''}`} />
         <Stat label="Orbit-average power margin" value={fmt(s.orbit_avg_margin_W, 2)} unit="W" tone={s.orbit_avg_margin_W < 0 ? 'bad' : 'good'}
-          sub={`${fmt(s.orbit_avg_generated_W, 1)} W in · ${fmt(s.orbit_avg_consumed_W, 1)} W out`} />
+          sub={`${fmt(s.orbit_avg_generated_W, 1)} W in · ${fmt(s.orbit_avg_consumed_W, 1)} W used${s.orbit_avg_losses_W ? ` · ${fmt(s.orbit_avg_losses_W, 1)} W lost` : ''}`} />
         <Stat label="Final charge" value={pct(s.final_soc)} sub={`full ${pct(s.battery_full_fraction, 0)} of the time`} />
         <Stat label="Eclipse" value={pct(s.eclipse_fraction)} sub={`${s.eclipses} eclipses · longest ${fmt(s.max_eclipse_minutes, 1)} min`} />
         <Stat label="Ground contact" value={fmt(s.usable_contact_minutes ?? s.contact_minutes_total, 1)} unit="min"
-          sub={`${s.passes_total} passes${s.passes_unavailable ? ` (${s.passes_unavailable} lost to outages)` : ''} · longest gap ${fmt(s.longest_gap_hours, 1)} h`} />
+          sub={`${s.passes_total} passes${s.passes_unavailable ? ` (${s.passes_unavailable} lost to outages)` : ''}${s.passes_not_pointed ? ` (${s.passes_not_pointed} not pointed at)` : ''} · longest gap ${fmt(s.longest_gap_hours, 1)} h`} />
         {hasData && <Stat label="Data downlinked" value={fmt(s.data_downlinked_MB, 1)} unit="MB" tone={s.data_lost_MB > 0 ? 'bad' : s.data_backlog_growing ? 'warn' : 'good'}
           sub={`of ${fmt(s.data_generated_MB, 1)} MB made · ${fmt(s.data_lost_MB, 1)} MB lost · backlog ${fmt(s.final_storage_MB, 1)} MB`} />}
-        {s.target_accesses !== undefined && <Stat label="Target accesses" value={s.target_accesses} sub={`${fmt(s.target_access_minutes, 1)} min over targets`} />}
+        {s.data_latency_hours_p50 !== undefined && <Stat label="Data age when it lands" value={s.data_latency_hours_p50 === null ? 'not landed' : fmt(s.data_latency_hours_p50, 1)} unit={s.data_latency_hours_p50 === null ? undefined : 'h, median'}
+          sub={`${s.data_latency_hours_p90 === null ? 'over 10 % did not land in this run' : `90 % within ${fmt(s.data_latency_hours_p90, 1)} h`}${s.data_undelivered_fraction > 0.0005 ? ` · ${pct(s.data_undelivered_fraction)} still on board` : ''}`} />}
+        {s.worst_link_margin_dB !== undefined && s.worst_link_margin_dB !== null && <Stat label="Link closes" value={pct(s.link_closed_fraction_of_contact, 0)} unit="of contact" tone={s.link_closed_fraction_of_contact > 0.95 ? 'good' : s.link_closed_fraction_of_contact > 0.5 ? 'warn' : 'bad'}
+          sub={`average ${fmt(s.mean_link_rate_kbps, 0)} kbit/s · worst margin ${fmt(s.worst_link_margin_dB, 1)} dB`} />}
+        {s.target_accesses !== undefined && <Stat label="Target accesses" value={s.target_accesses} sub={`${fmt(s.target_access_minutes, 1)} min · longest gap ${fmt(s.target_longest_gap_hours, 1)} h${s.target_accesses_too_dark ? ` · ${s.target_accesses_too_dark} more too dark` : ''}${s.target_accesses_not_pointed ? ` · ${s.target_accesses_not_pointed} not pointed in time` : ''}`} />}
+        {s.pointing_hours && <Stat label="Away from base pointing" value={pct(1 - s.pointing_hours.base / s.duration_hours, 0)} unit="of the time"
+          sub={`stations ${fmt(s.pointing_hours.ground_pass, 1)} h · targets ${fmt(s.pointing_hours.target_access, 1)} h · turning ${fmt(s.pointing_hours.turning, 1)} h`} />}
+        {s.hours_without_power > 0 && <Stat label="Without power" value={fmt(s.hours_without_power, 1)} unit="h" tone="bad" sub="battery empty, loads off" />}
+        {s.max_wheel_momentum_fraction !== undefined && <Stat label="Peak wheel momentum" value={pct(s.max_wheel_momentum_fraction, 0)} unit="of limit" tone={s.max_wheel_momentum_fraction > 0.99 ? 'bad' : s.max_wheel_momentum_fraction > 0.7 ? 'warn' : 'good'} />}
         {s.load_shed_minutes !== undefined && s.load_shed_minutes > 0 && <Stat label="Load shedding" value={fmt(s.load_shed_minutes, 0)} unit="min" tone="warn" sub="loads switched off on low battery" />}
         <Stat label="Altitude" value={`${fmt(s.altitude_km_min, 0)}–${fmt(s.altitude_km_max, 0)}`} unit="km"
-          sub={`change ${fmt(s.altitude_change_km * 1000, 0)} m · β ${fmt(s.beta_angle_deg_start, 0)}°→${fmt(s.beta_angle_deg_end, 0)}°`} />
+          sub={`average ${s.altitude_change_km < 0 ? 'falls' : 'rises'} ${fmt(Math.abs(s.altitude_change_km) * 1000, 0)} m · β ${fmt(s.beta_angle_deg_start, 0)}°→${fmt(s.beta_angle_deg_end, 0)}°`} />
         {s.max_pointing_error_deg_after_settle !== undefined && <Stat label="Pointing error (settled)" value={fmt(s.max_pointing_error_deg_after_settle, 3)} unit="°" />}
       </div>
 
@@ -104,6 +112,13 @@ export default function Results({ id, ctx }: { id: string; ctx: AppCtx }) {
       {tgPasses.length > 0 && (
         <div className="card">
           <h3>Imaging-target accesses ({tgPasses.length})</h3>
+          {s.target_revisit && (
+            <table className="data" style={{ marginBottom: 12 }}>
+              <thead><tr><th>Target</th><th>Accesses</th><th>Average revisit</th><th>Longest gap</th></tr></thead>
+              <tbody>{Object.entries(s.target_revisit as Record<string, { accesses: number; mean_revisit_hours: number | null; longest_gap_hours: number }>).map(([k, v]) => (
+                <tr key={k}><td>{k}</td><td>{v.accesses}</td><td>{v.mean_revisit_hours === null ? '—' : `${fmt(v.mean_revisit_hours, 1)} h`}</td><td>{fmt(v.longest_gap_hours, 1)} h</td></tr>))}</tbody>
+            </table>
+          )}
           <PassTable passes={tgPasses} onJump={jump} target />
         </div>
       )}
@@ -118,6 +133,7 @@ export default function Results({ id, ctx }: { id: string; ctx: AppCtx }) {
                 <tr key={k}><td>{k}</td><td>{pct(v.on_fraction)}</td><td>{fmt(v.energy_Wh, 2)}</td><td>{pct(v.energy_Wh / Math.max(s.energy_consumed_Wh, 1e-9))}</td></tr>
               ))}
               <tr className="total"><td>Total consumed</td><td /><td>{fmt(s.energy_consumed_Wh, 2)}</td><td /></tr>
+              {s.energy_losses_Wh ? <tr><td>Lost in regulators and battery</td><td /><td>{fmt(s.energy_losses_Wh, 2)}</td><td /></tr> : null}
               <tr><td>Generated</td><td /><td>{fmt(s.energy_generated_Wh, 2)}</td><td /></tr>
             </tbody>
           </table>
@@ -189,11 +205,19 @@ function Verdict({ meta }: { meta: RunMeta }) {
   const s = meta.summary
   const items: { tone: 'good' | 'bad' | 'warn'; text: string }[] = []
   if (s.battery_alarm) items.push({ tone: 'bad', text: `Battery drops to ${pct(s.min_soc)} — below the ${pct(s.soc_alarm_threshold, 0)} alarm for ${fmt(s.hours_below_alarm, 2)} h. Add panel area, cut load, or raise the battery capacity.` })
-  else items.push({ tone: 'good', text: `Power-positive: the battery never drops below ${pct(s.min_soc)} (alarm ${pct(s.soc_alarm_threshold, 0)}).` })
+  else items.push({ tone: 'good', text: `Power-positive: the battery never drops below ${s.min_soc_utc_s === 0 ? `its starting charge of ${pct(s.min_soc)}` : pct(s.min_soc)} (alarm ${pct(s.soc_alarm_threshold, 0)}).` })
+  if (s.orbit_avg_unserved_W > 0) items.push({ tone: 'bad', text: `The battery emptied, so loads that want ${fmt(s.orbit_avg_unserved_W, 1)} W on average were off. The design is short of ${fmt(-s.orbit_avg_margin_W, 1)} W.` })
   if (s.final_soc < s.min_soc + 0.02 && s.final_soc < 0.98 && s.orbit_avg_margin_W < 0) items.push({ tone: 'warn', text: 'Charge is still falling at the end of the run — the energy balance is negative over an orbit; a longer run would go lower.' })
-  if (s.data_generated_MB !== undefined) {
+  const link = meta.scenario.spacecraft.comms.link
+  const noLink = !!link && s.link_closed_fraction_of_contact === 0 && s.best_link_margin_dB !== undefined && s.best_link_margin_dB !== null
+  const plan = meta.scenario.spacecraft.attitude.plan ?? []
+  const wide = link?.antenna_beamwidth_deg
+  if (link && wide && s.mean_antenna_off_axis_deg > wide / 2) items.push({ tone: 'warn', text: `The antenna is ${fmt(s.mean_antenna_off_axis_deg, 0)}° off the station on average during contacts, outside its ${fmt(wide, 0)}° beam. ${plan.some((r) => r.when === 'ground_pass') ? 'Check the antenna axis and the turn rate.' : 'Check the antenna axis, or let the satellite turn to ground stations (Attitude section).'}` })
+  if (noLink) items.push({ tone: 'bad', text: `The radio link never closes: the best margin is ${fmt(s.best_link_margin_dB, 1)} dB and you ask for ${fmt(link!.required_margin_dB, 1)} dB. Find ${fmt(link!.required_margin_dB - s.best_link_margin_dB, 1)} dB more in power, antenna gain or station G/T, or use a slower data rate.` })
+  if (s.data_generated_MB !== undefined && !(noLink && !s.data_lost_MB)) {
     if (s.data_lost_MB > 0) items.push({ tone: 'bad', text: `${fmt(s.data_lost_MB, 1)} MB of data lost to full storage. Increase downlink rate/contacts or storage.` })
     else if (s.data_backlog_growing) items.push({ tone: 'warn', text: `Data backlog is growing (${fmt(s.data_generated_MB_per_day, 0)} MB/day produced vs about ${fmt(s.downlink_capacity_MB_per_day, 0)} MB/day of downlink capacity).` })
+    else if (s.downlink_fraction !== null && s.downlink_fraction < 0.8) items.push({ tone: 'warn', text: `Only ${pct(s.downlink_fraction)} of the data reached the ground; the rest is still on board. Try a longer run.` })
     else items.push({ tone: 'good', text: `Downlink keeps up: ${pct(s.downlink_fraction)} of the data reached the ground.` })
   }
   if (s.passes_total === 0 && meta.scenario.ground_stations.length) items.push({ tone: 'warn', text: 'No ground passes in this window — check station latitude vs orbit inclination, or run longer.' })
@@ -205,16 +229,21 @@ function Verdict({ meta }: { meta: RunMeta }) {
 }
 
 function PassTable({ passes, onJump, target }: { passes: RunMeta['passes']; onJump: (s: number) => void; target?: boolean }) {
+  const hasAim = passes.some((p) => p.aimed_s !== undefined)
+  const hasMB = passes.some((p) => p.data_MB !== undefined), hasMg = passes.some((p) => p.min_link_margin_dB !== undefined)
   return (
     <div className="table-scroll">
       <table className="data">
-        <thead><tr><th>{target ? 'Target' : 'Station'}</th><th>Start (UTC)</th><th>Duration</th><th>Max el.</th>{!target && <th>AOS az.</th>}<th>Min range</th></tr></thead>
+        <thead><tr><th>{target ? 'Target' : 'Station'}</th><th>Start (UTC)</th><th>Duration</th><th>Max el.</th>{!target && <th>AOS az.</th>}<th>Min range</th>{hasAim && <th>On target</th>}{target && <th>Sun elevation</th>}{hasMB && <th>Data</th>}{hasMg && <th>Min margin</th>}</tr></thead>
         <tbody>
           {passes.map((p, i) => (
             <tr key={i} className={`clickable ${p.unavailable ? 'struck' : ''}`} onClick={() => onJump(p.aos_s)} title="Click to jump the 3D view and plots to this pass">
-              <td>{p.station}{p.unavailable ? ' (outage)' : ''}</td><td>{utcShort(p.aos_utc)}</td>
+              <td>{p.station}{p.unavailable ? (p.not_pointed ? ' (not pointed)' : target ? ' (too dark)' : ' (outage)') : ''}</td><td>{utcShort(p.aos_utc)}</td>
               <td>{fmt(p.duration_s / 60, 1)} min{p.truncated ? ' *' : ''}</td><td>{fmt(p.max_elevation_deg, 1)}°</td>
               {!target && <td>{fmt(p.aos_azimuth_deg, 0)}°</td>}<td>{fmt(p.min_range_km, 0)} km</td>
+              {hasAim && <td>{fmt((p.aimed_s ?? 0) / 60, 1)} min</td>}
+              {target && <td>{p.sun_elevation_deg === undefined ? '—' : `${fmt(p.sun_elevation_deg, 0)}°`}</td>}
+              {hasMB && <td>{fmt(p.data_MB, 1)} MB</td>}{hasMg && <td>{p.min_link_margin_dB === undefined ? '—' : `${fmt(p.min_link_margin_dB, 1)} dB`}</td>}
             </tr>
           ))}
         </tbody>
@@ -235,7 +264,7 @@ function Timeline({ meta, series, onJump, cursor }: { meta: RunMeta; series: Ser
       if (lost.length) rows.push({ name: `📡 ${g.name} (outage)`, spans: lost.map((p) => [p.aos_s / 3600, p.los_s / 3600]), color: '#f94144' })
     }
     for (const t of meta.scenario.targets ?? []) {
-      rows.push({ name: `◎ ${t.name}`, spans: meta.passes.filter((p) => p.kind === 'target' && p.station === t.name).map((p) => [p.aos_s / 3600, p.los_s / 3600]), color: '#f8961e' })
+      rows.push({ name: `◎ ${t.name}`, spans: meta.passes.filter((p) => p.kind === 'target' && p.station === t.name && !p.unavailable).map((p) => [p.aos_s / 3600, p.los_s / 3600]), color: '#f8961e' })
     }
     const mask = (key: string, name: string, color: string) => {
       const sr = series[key]
@@ -249,6 +278,7 @@ function Timeline({ meta, series, onJump, cursor }: { meta: RunMeta; series: Ser
       if (st !== null) spans.push([st, sr.t_h[sr.t_h.length - 1]])
       if (spans.length) rows.push({ name, spans, color })
     }
+    mask('plan_turning', '↻ Turning', '#8396ad')
     mask('tx_on', 'Transmitting', '#b388ff')
     mask('loads_shed', 'Load shed', '#f94144')
     for (const f of meta.scenario.failures ?? []) {
@@ -275,7 +305,7 @@ const cursorShape = (cursor: number | null): any[] =>
 
 function Charts({ series, meta, onJump, cursor }: { series: SeriesPayload; meta: RunMeta; onJump: (s: number) => void; cursor: number | null }) {
   const line = (key: string, name: string, color: string, extra: any = {}) =>
-    series[key] ? { x: series[key].t_h, y: series[key].y, name, type: 'scattergl', mode: 'lines', line: { color, width: 1.6 }, ...extra } : null
+    series[key] ? { x: series[key].t_h, y: series[key].y, name, type: 'scatter', mode: 'lines', line: { color, width: 1.6 }, ...extra } : null
   const eclipseShapes = meta.eclipses.map((e) => ({ type: 'rect', xref: 'x', yref: 'paper', x0: e.start_s / 3600, x1: e.end_s / 3600, y0: 0, y1: 1, fillcolor: 'rgba(58,123,255,0.09)', line: { width: 0 }, layer: 'below' }))
   const shapes = [...eclipseShapes, ...cursorShape(cursor)]
   const click = (ev: any) => { const p = ev.points?.[0]; if (p) onJump(Number(p.x) * 3600) }
@@ -303,14 +333,20 @@ function Charts({ series, meta, onJump, cursor }: { series: SeriesPayload; meta:
         <Plot onClick={click} data={clean([line('storage_MB', 'stored', COLORS[5], { fill: 'tozeroy', fillcolor: 'rgba(179,136,255,0.12)' }),
           line('data_generated_MB', 'generated (cumulative)', COLORS[1]), line('data_downlinked_MB', 'downlinked (cumulative)', COLORS[2]),
           line('data_lost_MB', 'lost (cumulative)', COLORS[4])])} layout={L('MB')} /></div>}
+      {series.link_margin_dB && series.link_margin_dB.y.length > 0 && <div className="card"><h3>Link margin during contacts</h3>
+        <Plot onClick={click} data={clean([line('link_margin_dB', 'margin', COLORS[0], { mode: 'markers', marker: { size: 4, color: COLORS[0] } })])}
+          layout={L('dB', { shapes: [...shapes, { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: meta.scenario.spacecraft.comms.link?.required_margin_dB ?? 0, y1: meta.scenario.spacecraft.comms.link?.required_margin_dB ?? 0, line: { color: '#8396ad', dash: 'dash', width: 1 } }] })} /></div>}
+      {series.link_rate_kbps && meta.scenario.spacecraft.comms.link && <div className="card"><h3>Data rate the link supports</h3>
+        <Plot onClick={click} data={clean([line('link_rate_kbps', 'net rate', COLORS[5])])} layout={L('kbit/s')} /></div>}
       {elevKeys.length > 0 && <div className="card"><h3>Elevation seen from stations & targets</h3>
         <Plot onClick={click} data={clean(elevKeys.map((k, i) => line(k, k.slice(10, -4), COLORS[i % COLORS.length])))} layout={L('deg', { yaxis: { title: { text: 'deg' }, range: [0, 90] } })} /></div>}
       <div className="card"><h3>Pointing geometry</h3>
         <Plot onClick={click} data={clean([line('pointing_axis_sun_angle_deg', 'axis–Sun angle', COLORS[1]), line('pointing_axis_nadir_angle_deg', 'axis–nadir angle', COLORS[0]),
-          line('pointing_error_deg', 'tracking error', COLORS[4]), line('body_rate_deg_s', 'body rate (deg/s)', COLORS[5])])} layout={L('deg')} /></div>
+          line('pointing_error_deg', 'tracking error', COLORS[4]), line('antenna_off_axis_deg', 'antenna–station angle', COLORS[2]), line('body_rate_deg_s', 'body rate (deg/s)', COLORS[5])])} layout={L('deg')} /></div>
       <div className="card"><h3>Orbit</h3>
         <Plot onClick={click} data={clean([line('altitude_km', 'altitude (km)', COLORS[0]), line('beta_angle_deg', 'β angle (deg)', COLORS[1], { yaxis: 'y2' })])}
           layout={L('km', { yaxis2: { overlaying: 'y', side: 'right', title: { text: 'deg' }, gridcolor: 'rgba(0,0,0,0)' } })} /></div>
+      {series.wheel_momentum_fraction && <div className="card"><h3>Highest reaction-wheel momentum</h3><Plot onClick={click} data={clean([line('wheel_momentum_fraction', 'share of limit', COLORS[6])])} layout={L('fraction of limit', { yaxis: { title: { text: 'fraction of limit' }, range: [0, 1.05] } })} /></div>}
       {series.wheels_W && <div className="card"><h3>Reaction-wheel power</h3><Plot onClick={click} data={clean([line('wheels_W', 'wheels', COLORS[6])])} layout={L('W')} /></div>}
     </div>
   )

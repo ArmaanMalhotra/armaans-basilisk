@@ -50,6 +50,25 @@ def test_geodetic():
     assert abs(lat[1] - 90) < 1e-6 and abs(alt[1] - 1000) < 1e-3
 
 
+def test_geodesy_site_and_horizon():
+    from datetime import datetime, timezone
+
+    from armaans_basilisk import geodesy as g
+
+    lat, lon, alt = ecef_to_geodetic(g.geodetic_to_ecef(-52.9, -70.9, 30.0)[None, :])
+    assert abs(lat[0] + 52.9) < 1e-9 and abs(lon[0] + 70.9) < 1e-9 and abs(alt[0] - 30) < 1e-3
+    # geodetic minus geocentric latitude peaks at 0.1924 deg near 45 deg and vanishes at the equator and poles
+    assert abs(math.degrees(g.vertical_tilt_rad(45.0, 0.0)) - 0.1924) < 1e-3
+    assert abs(g.vertical_tilt_rad(0.0, 0.0)) < 1e-12 and abs(g.vertical_tilt_rad(90.0, 0.0)) < 1e-9
+    # looking due north from 45N, the geodetic elevation is higher by exactly the tilt
+    tilt = g.vertical_tilt_rad(45.0, 0.0)
+    el, az = g.to_geodetic_horizon(math.radians(20), 0.0, tilt)
+    assert math.isclose(el, math.radians(20) + tilt, abs_tol=1e-12) and math.isclose(math.cos(az), 1.0, abs_tol=1e-12)
+    # IAU_EARTH vs real Earth in 2027: 0.088 deg (measured against Skyfield's ITRF)
+    off = math.degrees(g.iau_earth_offset_rad(datetime(2027, 3, 21, tzinfo=timezone.utc)))
+    assert abs(off - 0.088) < 0.002
+
+
 def test_intervals():
     t = np.arange(10.0)
     m = np.array([0, 0, 1, 1, 1, 0, 0, 1, 1, 1], bool)
@@ -93,7 +112,7 @@ def test_api_endpoints():
 
     from armaans_basilisk.server import app
 
-    c = TestClient(app)
+    c = TestClient(app, base_url="http://localhost")
     assert c.get("/api/health").json()["status"] == "ok"
     ex = c.get("/api/examples").json()
     assert len(ex) >= 6
@@ -103,6 +122,6 @@ def test_api_endpoints():
     bad = c.post("/api/validate", json={**sc, "spacecraft": {**sc["spacecraft"], "mass_kg": -1}})
     assert bad.status_code == 422 and bad.json()["detail"][0]["loc"].startswith("spacecraft")
     assert "simulation:" in c.post("/api/yaml", json=sc).text
-    r = c.options("/api/health", headers={"Origin": "https://example.github.io", "Access-Control-Request-Method": "GET",
+    r = c.options("/api/health", headers={"Origin": "https://armaanmalhotra.github.io", "Access-Control-Request-Method": "GET",
                                           "Access-Control-Request-Private-Network": "true"})
     assert r.headers.get("access-control-allow-private-network") == "true"

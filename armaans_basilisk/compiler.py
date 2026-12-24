@@ -7,7 +7,7 @@ them together (the same way Basilisk's own example scripts do) and converts unit
 Basilisk modules used (see https://avslab.github.io/basilisk/):
   spacecraft.Spacecraft, simIncludeGravBody (point mass / J2 / GGM03S spherical harmonics),
   spiceInterface (DE430 ephemerides, Earth orientation), ephemerisConverter, eclipse,
-  exponentialAtmosphere + dragDynamicEffector, simpleNav, locationPointing, hillPoint,
+  tabularAtmosphere + dragDynamicEffector, simpleNav, locationPointing, hillPoint,
   attRefCorrection, inertial3D, attTrackingError, mrpFeedback, rwMotorTorque,
   reactionWheelStateEffector (+ simIncludeRW), ReactionWheelPower, simpleSolarPanel,
   simplePowerSink, simpleBattery, groundLocation.
@@ -16,39 +16,49 @@ Basilisk modules used (see https://avslab.github.io/basilisk/):
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass, field
 from datetime import timezone
 
 import numpy as np
 
-from .schema import Scenario, SunSynchronousOrbit, TleOrbit
+from .geodesy import ecef_state_to_eme2000, iau_earth_offset_rad, site_in_basilisk_frame, vertical_tilt_rad
+from . import lifetime
+from .schema import Scenario, StateVectorOrbit, SunSynchronousOrbit, TleOrbit
 
 MU_EARTH = 3.98600436e14  # m^3/s^2 (Basilisk createEarth() value)
 R_EARTH = 6378136.6  # m (Basilisk's REQ_EARTH)
 J2_EARTH = 1.0826267e-3
 OMEGA_SUN_SYNC = 2 * math.pi / (365.2421897 * 86400.0)  # rad/s, mean motion of the Sun
 
-# Vallado (2013) Table 8-4 exponential atmosphere bands: base altitude [km], density [kg/m^3], scale height [km]
-_VALLADO_BANDS = [
-    (150, 2.070e-9, 22.523), (180, 5.464e-10, 29.740), (200, 2.789e-10, 37.105),
-    (250, 7.248e-11, 45.546), (300, 2.418e-11, 53.628), (350, 9.518e-12, 53.298),
-    (400, 3.725e-12, 58.515), (450, 1.585e-12, 60.828), (500, 6.967e-13, 63.822),
-    (600, 1.454e-13, 71.835), (700, 3.614e-14, 88.667), (800, 1.170e-14, 124.64),
-    (900, 5.245e-15, 181.05), (1000, 3.019e-15, 268.00),
-]
+WHEEL_MAX_RAD_S = 6000.0 * 2 * math.pi / 60.0
+RESTART_SOC = 0.05  # after a total discharge, loads come back at this charge
+REENTRY_ALT_KM = 100.0  # the run stops here
+ATMO_TOP_KM = 2500.0
 
 
-def atmosphere_band(alt_km: float) -> tuple[float, float]:
-    """Return (baseDensity at the planet surface, scaleHeight) in SI for Basilisk's exponential model,
-    fitted so the density matches the Vallado band that contains `alt_km`."""
-    band = _VALLADO_BANDS[0]
-    for b in _VALLADO_BANDS:
-        if alt_km >= b[0]:
-            band = b
-    h0, rho0, H = band
-    H_m = H * 1e3
-    base = rho0 * math.exp(h0 * 1e3 / H_m)
-    return base, H_m
+def decimal_year(dt) -> float:
+    return dt.year + (dt.timetuple().tm_yday - 1 + dt.hour / 24) / 365.25
+
+
+def max_step_s(sc: Scenario, orbit: "OrbitInit") -> tuple[float, str]:
+    """Largest integration step that keeps the answer right, and what sets it.
+
+    Orbit: 4 degrees of motion at perigee (about 1/90 of a circular orbit). Tumbling: 10 degrees of rotation, using
+    the fastest rate a torque-free body with this energy can reach, not just the starting rate."""
+    rp = orbit.a_m * (1 - orbit.e)
+    limit = math.radians(4.0) / (math.sqrt(MU_EARTH * (1 + orbit.e) / rp) / rp)
+    why = "to follow the orbit"
+    att = sc.spacecraft.attitude
+    if att.mode == "tumbling":
+        inertia = np.array(sc.spacecraft.inertia_kg_m2)
+        w = np.radians(att.tumble_rate_deg_s)
+        w_max = math.sqrt(max(0.0, float(w @ inertia @ w)) / float(np.linalg.eigvalsh(inertia)[0]))
+        if w_max > 0 and math.radians(10.0) / w_max < limit:
+            limit, why = math.radians(10.0) / w_max, "to follow the tumbling"
+    if att.plan and limit > 10.0:
+        limit, why = 10.0, "to follow the pointing plan"  # a low satellite sweeps past a site at about 1 deg/s
+    return limit, why
 
 
 def spice_time_string(dt) -> str:
@@ -65,16 +75,11 @@ def sun_sync_inclination_deg(a_m: float, e: float = 0.0) -> float:
     return math.degrees(math.acos(cos_i))
 
 
-def sun_right_ascension_deg(dt) -> float:
-    """Low-precision apparent right ascension of the Sun (Astronomical Almanac), ~0.01 deg.
-    Only used to place the ascending node for a requested local time (LTAN)."""
-    jd = dt.timestamp() / 86400.0 + 2440587.5
-    n = jd - 2451545.0
-    L = math.radians((280.460 + 0.9856474 * n) % 360)
-    g = math.radians((357.528 + 0.9856003 * n) % 360)
-    lam = L + math.radians(1.915) * math.sin(g) + math.radians(0.020) * math.sin(2 * g)
-    eps = math.radians(23.439 - 0.0000004 * n)
-    return math.degrees(math.atan2(math.cos(eps) * math.sin(lam), math.cos(lam))) % 360
+def mean_sun_right_ascension_deg(dt) -> float:
+    """Right ascension of the *mean* Sun (its mean longitude, Astronomical Almanac). LTAN is a mean local time, as
+    launch providers quote it; the real Sun runs up to 16 minutes ahead or behind over the year."""
+    n = dt.timestamp() / 86400.0 + 2440587.5 - 2451545.0
+    return (280.460 + 0.9856474 * n) % 360
 
 
 @dataclass
@@ -99,10 +104,13 @@ def initial_orbit(sc: Scenario) -> OrbitInit:
     if isinstance(o, TleOrbit):
         from Basilisk.utilities import tleHandling
 
+        path = _write_tmp_tle(o)
         try:
-            sats = tleHandling.satTle2elem(_write_tmp_tle(o))
+            sats = tleHandling.satTle2elem(path)
         except Exception as exc:  # checksum / format errors
             raise ValueError(f"Could not parse the TLE: {exc}") from exc
+        finally:
+            os.unlink(path)
         if not sats:
             raise ValueError("Could not parse the TLE")
         sat = sats[0]
@@ -113,12 +121,25 @@ def initial_orbit(sc: Scenario) -> OrbitInit:
         r, v = orbitalMotion.elem2rv(MU_EARTH, oe)
         return OrbitInit(list(r), list(v), a, e, math.degrees(i), math.degrees(Om), math.degrees(om),
                          math.degrees(f), "TLE (mean elements converted to osculating J2000)", epoch)
+    if isinstance(o, StateVectorOrbit):
+        r, v = np.array(o.position_m, float), np.array(o.velocity_m_s, float)
+        if o.frame == "ECEF":
+            r, v = ecef_state_to_eme2000(o.epoch_utc, r, v)
+        if np.linalg.norm(r) < R_EARTH:
+            raise ValueError("The state vector's position is below the Earth's surface (is it in metres?)")
+        if 0.5 * v @ v - MU_EARTH / np.linalg.norm(r) >= 0:
+            raise ValueError("The state vector is not a closed Earth orbit (check units and frame)")
+        el = orbitalMotion.rv2elem(MU_EARTH, r, v)
+        if el.a * (1 - el.e) < R_EARTH + 100e3:
+            raise ValueError(f"Perigee altitude is {(el.a * (1 - el.e) - R_EARTH) / 1e3:.0f} km - below 100 km")
+        return OrbitInit(list(r), list(v), el.a, el.e, math.degrees(el.i), math.degrees(el.Omega),
+                         math.degrees(el.omega), math.degrees(el.f), f"State vector ({o.frame})", o.epoch_utc)
     if isinstance(o, SunSynchronousOrbit):
         a = R_EARTH + o.altitude_km * 1e3
         e = 0.0
         i = sun_sync_inclination_deg(a, e)
         # Ascending node local time: RAAN = RA_sun + 15 deg/h * (LTAN - 12 h)
-        raan = (sun_right_ascension_deg(sc.simulation.start_utc) + 15.0 * (o.ltan_hours - 12.0)) % 360
+        raan = (mean_sun_right_ascension_deg(sc.simulation.start_utc) + 15.0 * (o.ltan_hours - 12.0)) % 360
         argp, f = 0.0, o.true_anomaly_deg
         src = f"Sun-synchronous: i={i:.3f} deg, RAAN={raan:.3f} deg for LTAN {o.ltan_hours:g} h"
     else:
@@ -171,8 +192,9 @@ def build(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int = 0) -
     from Basilisk.fswAlgorithms import (attRefCorrection, attTrackingError, hillPoint, inertial3D,
                                         locationPointing, mrpFeedback, rwMotorTorque)
     from Basilisk.simulation import (ReactionWheelPower, dragDynamicEffector, eclipse, ephemerisConverter,
-                                     exponentialAtmosphere, groundLocation, reactionWheelStateEffector,
-                                     simpleBattery, simpleNav, simplePowerSink, simpleSolarPanel, spacecraft)
+                                     groundLocation, reactionWheelStateEffector,
+                                     simpleBattery, simpleNav, simplePowerSink, simpleSolarPanel, spacecraft,
+                                     tabularAtmosphere)
     from Basilisk.simulation import gravityEffector
     from Basilisk.utilities import SimulationBaseClass, macros, simIncludeGravBody, simIncludeRW
     from Basilisk.utilities.supportDataTools.dataFetcher import DataFile, get_path
@@ -186,23 +208,33 @@ def build(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int = 0) -
                 meta["basilisk_modules"].append(n)
 
     simcfg = sc.simulation
-    step_ns = macros.sec2nano(simcfg.step_s)
-    out_step_s = simcfg.output_step_s or min(max(simcfg.step_s, 1.0), 30.0)
-    out_step_s = max(out_step_s, simcfg.step_s)
+    orbit = initial_orbit(sc)
+    step_s = simcfg.step_s
+    limit, why = max_step_s(sc, orbit)
+    if step_s > limit:
+        step_s = step_s / math.ceil(step_s / limit)
+        meta["warnings"].append(f"The integration step was reduced from {simcfg.step_s:g} s to {step_s:.3g} s {why}.")
+        if simcfg.duration_hours * 3600 / step_s > 3_000_000:
+            raise ValueError(f"This case needs a {step_s:.3g} s step {why}, which is too many steps; shorten the duration")
+    step_ns = macros.sec2nano(step_s)
+    # Record at 30 s or better so passes and eclipses are not missed; the engine thins the saved series afterwards.
+    want_out_s = max(simcfg.output_step_s or min(max(step_s, 1.0), 30.0), step_s)
+    out_step_s = max(min(want_out_s, 30.0), step_s)
     out_ns = macros.sec2nano(out_step_s)
-    meta["output_step_s"] = out_step_s
+    meta["step_s"], meta["record_step_s"] = step_s, out_step_s
+    meta["output_step_s"] = want_out_s
 
     sim = SimulationBaseClass.SimBaseClass()
     proc = sim.CreateNewProcess("dynProcess")
     task = "dynTask"
     proc.addTask(sim.CreateNewTask(task, step_ns))
 
-    orbit = initial_orbit(sc)
     start = simcfg.start_utc
     if orbit.epoch_override is not None:
         start = orbit.epoch_override
         meta["warnings"].append(
-            f"Simulation starts at the TLE epoch ({start.isoformat()}), not the scenario start time."
+            f"Simulation starts at the {'TLE' if isinstance(sc.orbit, TleOrbit) else 'state vector'} epoch "
+            f"({start.isoformat()}), not the scenario start time."
         )
     meta["start_utc"] = start.isoformat()
     meta["orbit_init"] = {k: v for k, v in orbit.__dict__.items() if k not in ("epoch_override",)}
@@ -238,6 +270,14 @@ def build(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int = 0) -
     sim.AddModelToTask(task, scObj, 100)
     keep += [gravFactory, bodies]
 
+    def below_atmosphere(_):
+        r = scObj.scStateOutMsg.read().r_BN_N
+        return math.sqrt(r[0] ** 2 + r[1] ** 2 + r[2] ** 2) < R_EARTH + REENTRY_ALT_KM * 1e3
+
+    # checked every ~60 s: a satellite about to re-enter still loses only a few km in that time
+    sim.createNewEvent("reentry", step_ns * max(1, round(60.0 / step_s)), True, conditionFunction=below_atmosphere,
+                       terminal=True)
+
     ephem = ephemerisConverter.EphemerisConverter()
     ephem.ModelTag = "ephem"
     ephem.addSpiceInputMsg(earthMsg)
@@ -247,11 +287,14 @@ def build(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int = 0) -
 
     # ------------------------------------------------------------------ drag
     if env.drag:
-        alt_km = (orbit.a_m - R_EARTH) / 1e3
-        atmo = exponentialAtmosphere.ExponentialAtmosphere()
+        flux = lifetime.f107(decimal_year(start), "average")
+        h_km = np.concatenate([np.arange(90.0, 1000.0, 2.0), np.arange(1000.0, ATMO_TOP_KM + 1, 20.0)])
+        atmo = tabularAtmosphere.TabularAtmosphere()
         atmo.ModelTag = "atmosphere"
         atmo.planetRadius = R_EARTH
-        atmo.baseDensity, atmo.scaleHeight = atmosphere_band(alt_km)
+        atmo.altList = tabularAtmosphere.DoubleVector((h_km * 1e3).tolist())
+        atmo.rhoList = tabularAtmosphere.DoubleVector(lifetime.density(h_km, lifetime._log_rho_at(flux)).tolist())
+        atmo.tempList = tabularAtmosphere.DoubleVector([1000.0] * len(h_km))  # not used by the drag model
         atmo.planetPosInMsg.subscribeTo(earthMsg)
         atmo.addSpacecraftToModel(scObj.scStateOutMsg)
         drag = dragDynamicEffector.DragDynamicEffector()
@@ -264,10 +307,11 @@ def build(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int = 0) -
         sim.AddModelToTask(task, atmo, 150)
         sim.AddModelToTask(task, drag, 149)
         keep += [atmo, drag]
-        used("exponentialAtmosphere", "dragDynamicEffector")
+        meta["solar_flux_f107"] = round(flux, 1)
+        used("tabularAtmosphere", "dragDynamicEffector")
         meta["warnings"].append(
-            "Drag uses an exponential atmosphere fitted at the initial altitude (Vallado band); "
-            "solar-activity effects are not modelled."
+            f"Drag uses the global-average NRLMSIS 2.1 density at the current altitude for a solar flux (F10.7) of "
+            f"{flux:.0f}, the expected value on the start date. Real density can differ by a factor of 2 or more."
         )
 
     # ------------------------------------------------------------------ eclipse
@@ -281,28 +325,25 @@ def build(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int = 0) -
     used("eclipse")
 
     # ------------------------------------------------------------------ ground stations
-    gs_objs = []
-    for gs in sc.ground_stations:
+    # Sites go at their true WGS84 position, corrected for the offset between Basilisk's low-precision IAU_EARTH
+    # frame and the real Earth. Elevation masks are applied to the geodetic elevation (see geodesy.py), so
+    # Basilisk's own hasAccess flag (geocentric elevation) is not used.
+    earth_offset = iau_earth_offset_rad(start)
+    meta["earth_rotation_offset_deg"] = math.degrees(earth_offset)
+
+    def site(kind, s):
         g = groundLocation.GroundLocation()
-        g.ModelTag = "gs_" + gs.name
+        g.ModelTag = kind + s.name
         g.planetRadius = R_EARTH
-        g.specifyLocation(math.radians(gs.lat_deg), math.radians(gs.lon_deg), gs.alt_m)
-        g.minimumElevation = math.radians(gs.min_elevation_deg)
+        g.specifyLocationPCPF([[float(x)] for x in site_in_basilisk_frame(s.lat_deg, s.lon_deg, s.alt_m, earth_offset)])
+        g.minimumElevation = math.radians(s.min_elevation_deg)
         g.planetInMsg.subscribeTo(earthMsg)
         g.addSpacecraftToModel(scObj.scStateOutMsg)
         sim.AddModelToTask(task, g, 95)
-        gs_objs.append(g)
-    tg_objs = []
-    for tg in sc.targets:
-        g = groundLocation.GroundLocation()
-        g.ModelTag = "target_" + tg.name
-        g.planetRadius = R_EARTH
-        g.specifyLocation(math.radians(tg.lat_deg), math.radians(tg.lon_deg), tg.alt_m)
-        g.minimumElevation = math.radians(tg.min_elevation_deg)
-        g.planetInMsg.subscribeTo(earthMsg)
-        g.addSpacecraftToModel(scObj.scStateOutMsg)
-        sim.AddModelToTask(task, g, 95)
-        tg_objs.append(g)
+        return g
+
+    gs_objs = [site("gs_", gs) for gs in sc.ground_stations]
+    tg_objs = [site("target_", tg) for tg in sc.targets]
     if gs_objs or tg_objs:
         used("groundLocation")
 
@@ -322,6 +363,13 @@ def build(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int = 0) -
         perp /= np.linalg.norm(perp)
         ang = math.radians(pointing_error_deg)
         p_hat = p_hat * math.cos(ang) + np.cross(perp, p_hat) * math.sin(ang)
+
+    def tilt(v):
+        """The same small mounting error for every aimed axis."""
+        if not pointing_error_deg:
+            return v
+        ang = math.radians(pointing_error_deg)
+        return v * math.cos(ang) + np.cross(perp, v) * math.sin(ang) + perp * np.dot(perp, v) * (1 - math.cos(ang))
 
     ref_msg = None
     if att.mode in ("sun_pointing", "ground_station_tracking"):
@@ -373,29 +421,44 @@ def build(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int = 0) -
         keep.append(i3)
         used("inertial3D")
     else:  # tumbling
-        scObj.hub.sigma_BNInit = [[0.0], [0.0], [0.0]]
+        scObj.hub.sigma_BNInit = [[x] for x in att.tumble_start_mrp]
         scObj.hub.omega_BN_BInit = [[math.radians(w)] for w in att.tumble_rate_deg_s]
 
+    def add_plan(base, lead_s):
+        """Put the pointing plan between the base attitude law and the spacecraft."""
+        from .pointing import make_pointing_plan, rule_sites
+
+        msgs = {g.name: o.currentGroundStateOutMsg for g, o in zip([*sc.ground_stations, *sc.targets], gs_objs + tg_objs)}
+        plan = make_pointing_plan(sc, base, scObj, sunMsg, [[msgs[p.name] for p in ps] for ps in rule_sites(sc)], step_s, lead_s, tilt)
+        sim.AddModelToTask(task, plan, 74)
+        keep.append(plan)
+        return plan
+
     rw_power_objs = []
-    guid_rec = None
+    guid_rec = wheel_rec = plan = None
     if ref_msg is not None and att.control == "ideal":
         # The spacecraft applies the reference written in the previous step (computed from the previous state),
         # i.e. a one-step lag (0.6 deg for nadir pointing at a 10 s step). A small predictor propagates the
         # reference forward by one step using its own angular rate, removing that lag.
         # hillPoint/inertial3D publish an exact reference rate; locationPointing does not, so use finite differences.
-        pred = _make_ref_predictor(ref_msg, simcfg.step_s,
+        pred = _make_ref_predictor(ref_msg, step_s,
                                    use_rate=att.mode in ("nadir_pointing", "inertial"))
         sim.AddModelToTask(task, pred, 75)
-        scObj.attRefInMsg.subscribeTo(pred.attRefOutMsg)
+        if att.plan:
+            plan = add_plan(pred.attRefOutMsg, step_s)
+        scObj.attRefInMsg.subscribeTo((plan or pred).attRefOutMsg)
         keep.append(pred)
         meta["attitude_model"] = "ideal (prescribed) attitude: the body follows the guidance law exactly"
     elif ref_msg is not None:
+        if att.plan:
+            plan = add_plan(ref_msg, 0.0)
+            ref_msg = plan.attRefOutMsg
         # Closed loop: attTrackingError -> mrpFeedback -> rwMotorTorque -> reaction wheels
         I = np.array(sc.spacecraft.inertia_kg_m2)
         rwFactory = simIncludeRW.rwFactory()
         for axis in ([1, 0, 0], [0, 1, 0], [0, 0, 1]):
             rwFactory.create("custom", axis, Omega=0.0, Omega_max=6000.0, u_max=att.wheel_max_torque_Nm,
-                             Js=att.wheel_max_momentum_Nms / (6000.0 * 2 * math.pi / 60.0),
+                             Js=att.wheel_max_momentum_Nms / WHEEL_MAX_RAD_S,
                              RWModel=messaging.BalancedWheels)
         rwEff = reactionWheelStateEffector.ReactionWheelStateEffector()
         rwEff.ModelTag = "RW"
@@ -429,8 +492,16 @@ def build(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int = 0) -
         mt.controlAxes_B = [1, 0, 0, 0, 1, 0, 0, 0, 1]
         mt.vehControlInMsg.subscribeTo(ctl.cmdTorqueOutMsg)
         mt.rwParamsInMsg.subscribeTo(rwConfig)
-        rwEff.rwMotorCmdInMsg.subscribeTo(mt.rwMotorTorqueOutMsg)
         sim.AddModelToTask(task, mt, 50)
+        # Basilisk stops driving a wheel once it is past its speed limit, but one long step can carry it far beyond.
+        # Trim each torque command so the wheel reaches its limit and no more.
+        lim = _make_wheel_limiter(mt.rwMotorTorqueOutMsg, rwEff.rwSpeedOutMsg, step_s,
+                                  att.wheel_max_momentum_Nms / WHEEL_MAX_RAD_S)
+        rwEff.rwMotorCmdInMsg.subscribeTo(lim.outMsg)
+        sim.AddModelToTask(task, lim, 49)
+        wheel_rec = rwEff.rwSpeedOutMsg.recorder(out_ns)
+        sim.AddModelToTask(task, wheel_rec)
+        keep.append(lim)
 
         for k in range(3):
             p = ReactionWheelPower.ReactionWheelPower()
@@ -498,18 +569,21 @@ def build(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int = 0) -
         bat.addPowerNodeToModel(p.nodePowerOutMsg)
     if tx_sink is not None:
         bat.addPowerNodeToModel(tx_sink.nodePowerOutMsg)
+    losses = None
+    if sc.spacecraft.power_losses.any:
+        used_power = [s.nodePowerOutMsg for _, s in sinks] + [p.nodePowerOutMsg for p in rw_power_objs]
+        losses = _make_losses(sc.spacecraft.power_losses, [p.nodePowerOutMsg for p in panels],
+                              used_power + ([tx_sink.nodePowerOutMsg] if tx_sink is not None else []))
+        bat.addPowerNodeToModel(losses.nodePowerOutMsg)
+        sim.AddModelToTask(task, losses, 20)
     sim.AddModelToTask(task, bat, 10)
     used("simpleBattery")
 
     # Operations scheduler (our own Basilisk Python module): switches conditional loads, sheds load at
     # low charge, runs the data budget / downlink, and applies injected failures.
     switcher = None
-    needs_sched = (
-        any(ld.when != "always" or ld.min_soc > 0 or ld.data_rate_kbps > 0 for ld, _ in sinks)
-        or comms.enabled or bool(sc.failures)
-    )
-    if needs_sched:
-        switcher = _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, simcfg.step_s)
+    if comms.enabled or sc.failures or sc.spacecraft.attitude.plan or any(ld.power_W > 0 for ld, _ in sinks):
+        switcher = _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step_s, scObj, sunMsg)
         sim.AddModelToTask(task, switcher, 35)
 
     # ------------------------------------------------------------------ recorders
@@ -524,17 +598,20 @@ def build(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int = 0) -
         "rw_power": [p.nodePowerOutMsg.recorder(out_ns) for p in rw_power_objs],
         "access": [g.accessOutMsgs[0].recorder(out_ns) for g in gs_objs],
         "target_access": [g.accessOutMsgs[0].recorder(out_ns) for g in tg_objs],
+        "losses": losses.nodePowerOutMsg.recorder(out_ns) if losses is not None else None,
         "tx": tx_sink.nodePowerOutMsg.recorder(out_ns) if tx_sink is not None else None,
         "guid": guid_rec,
+        "wheels": wheel_rec,
     }
     for k, v in rec.items():
-        if v is None or k == "guid":
+        if v is None or k in ("guid", "wheels"):
             continue
         for r in v if isinstance(v, list) else [v]:
             sim.AddModelToTask(task, r)
 
     keep += [scObj, spiceObj, ephem, ecl, nav, bat, panels, sinks, gs_objs, tg_objs, rw_power_objs, switcher,
-             ref_msg, tx_sink]
+             ref_msg, tx_sink, losses]
+    rec["plan"] = plan
     rec["sched"] = switcher  # read its data log after the run (added after the recorder loop)
     meta["load_names"] = [ld.name for ld, _ in sinks]
     meta["panel_names"] = [p.name for p in sc.spacecraft.solar_panels]
@@ -596,16 +673,75 @@ def _make_ref_predictor(ref_msg, step_s, use_rate=False):
     return m
 
 
+def loss_W(gen, con, ls):
+    """Power lost between panels, battery and loads. Works on numbers and arrays."""
+    net = ls.array_to_bus * gen - con
+    stored = np.where(net > 0, net * ls.battery_charge, net / ls.battery_discharge)  # what the battery sees
+    return gen - con - stored
+
+
+def _make_losses(ls, gen_msgs, use_msgs):
+    """Basilisk Python module: a power node that draws what the regulators and the battery lose."""
+    from Basilisk.architecture import messaging, sysModel
+
+    class PowerLoss(sysModel.SysModel):
+        def __init__(self):
+            super().__init__()
+            self.ModelTag = "powerLosses"
+            self.nodePowerOutMsg = messaging.PowerNodeUsageMsg()
+            self.gen = [m.addSubscriber() for m in gen_msgs]
+            self.use = [m.addSubscriber() for m in use_msgs]
+
+        def UpdateState(self, CurrentSimNanos):
+            gen = sum(m().netPower for m in self.gen)
+            con = -sum(m().netPower for m in self.use)
+            out = messaging.PowerNodeUsageMsgPayload()
+            out.netPower = -float(loss_W(gen, con, ls))
+            self.nodePowerOutMsg.write(out, CurrentSimNanos, self.moduleID)
+
+    return PowerLoss()
+
+
+def _make_wheel_limiter(torque_msg, speed_msg, step_s, spin_inertia):
+    """Basilisk Python module: trims motor torque so no wheel passes its maximum speed within one step."""
+    from Basilisk.architecture import messaging, sysModel
+
+    class WheelLimiter(sysModel.SysModel):
+        def __init__(self):
+            super().__init__()
+            self.ModelTag = "wheelLimiter"
+            self.torqueIn = messaging.ArrayMotorTorqueMsgReader()
+            self.speedIn = messaging.RWSpeedMsgReader()
+            self.outMsg = messaging.ArrayMotorTorqueMsg()
+
+        def Reset(self, CurrentSimNanos):
+            self.outMsg.write(messaging.ArrayMotorTorqueMsgPayload(), CurrentSimNanos, self.moduleID)
+
+        def UpdateState(self, CurrentSimNanos):
+            u = list(self.torqueIn().motorTorque)[:3]
+            w = list(self.speedIn().wheelSpeeds)[:3]
+            k = spin_inertia / step_s
+            out = messaging.ArrayMotorTorqueMsgPayload()
+            out.motorTorque = [min(max(ui, k * (-WHEEL_MAX_RAD_S - wi)), k * (WHEEL_MAX_RAD_S - wi)) for ui, wi in zip(u, w)]
+            self.outMsg.write(out, CurrentSimNanos, self.moduleID)
+
+    m = WheelLimiter()
+    m.torqueIn.subscribeTo(torque_msg)
+    m.speedIn.subscribeTo(speed_msg)
+    return m
+
+
 def _active(f, t_h):
     return f.start_hours <= t_h and (f.end_hours is None or t_h < f.end_hours)
 
 
-def _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step_s):
+def _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step_s, scObj, sunMsg):
     """Basilisk Python module that runs spacecraft operations each step.
 
     * conditional loads (sunlight / eclipse / ground pass / over target / never)
     * load shedding with 5-point hysteresis when the battery is low
     * data budget: payload + housekeeping data into storage, downlink during passes, overflow loss
+    * dead battery: everything is off at zero charge, and comes back once charge reaches 5 %
     * injected failures (panel off/degraded, battery capacity loss, stuck/failed loads,
       ground-station outage, transmitter failure)
 
@@ -614,13 +750,28 @@ def _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step
     """
     from Basilisk.architecture import messaging, sysModel
 
+    from .link import LinkModel
+
     comms = sc.spacecraft.comms
+    link = LinkModel(comms.link) if comms.enabled and comms.link else None
+    ant_B = _unit(comms.link.antenna_axis_body) if link else None
+    aim = {r.when: (_unit(r.axis_body), math.cos(math.radians(r.tolerance_deg))) for r in sc.spacecraft.attitude.plan}
+    st_gt = [g.g_over_t_dBK for g in sc.ground_stations]
     failures = list(sc.failures)
     st_names = [g.name for g in sc.ground_stations]
     dl_idx = [i for i, n in enumerate(st_names) if comms.stations is None or n in comms.stations]
     panel_specs = list(sc.spacecraft.solar_panels)
     cap_nom_J = sc.spacecraft.battery.capacity_Wh * 3600.0
     init_soc = sc.spacecraft.battery.initial_soc
+
+    st_geo = [(vertical_tilt_rad(g.lat_deg, g.alt_m), math.radians(g.min_elevation_deg)) for g in sc.ground_stations]
+    tg_geo = [(vertical_tilt_rad(g.lat_deg, g.alt_m), math.radians(g.min_elevation_deg)) for g in sc.targets]
+
+    def visible(msg, geo):
+        """Geodetic elevation above the mask (same test the pass table uses)."""
+        a = msg()
+        return math.asin(max(-1.0, min(1.0, math.cos(geo[0]) * math.sin(a.elevation)
+                                       + math.sin(geo[0]) * math.cos(a.elevation) * math.cos(a.azimuth)))) >= geo[1]
 
     class OpsScheduler(sysModel.SysModel):
         def __init__(self):
@@ -630,6 +781,8 @@ def _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step
             self.batInMsg = messaging.PowerStorageStatusMsgReader()
             self.accInMsgs = []
             self.tgtInMsgs = []
+            self.tgStateMsgs = []
+            self.sunInMsg = messaging.SpicePlanetStateMsgReader()
             self.loadMsgs = []
             self.panelMsgs = []
             self.txMsg = None
@@ -639,11 +792,48 @@ def _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step
             self.gen_kbit = 0.0
             self.down_kbit = 0.0
             self.lost_kbit = 0.0
-            self.log = {"t": [], "storage_MB": [], "generated_MB": [], "downlinked_MB": [], "lost_MB": [],
-                        "tx_on": [], "shed": []}
+            self.cap_total_kbit = 0.0  # what the ground segment could have taken, whether or not data was waiting
+            self.contact_since = [None] * len(st_names)
+            self.scInMsg = messaging.SCStatesMsgReader()
+            self.gsInMsgs = []
+            self.dead = False
+            self.last_t = None
+            self.log = {"t": [], "dead": [], "storage_MB": [], "generated_MB": [], "downlinked_MB": [], "lost_MB": [],
+                        "tx_on": [], "shed": [], "capacity_MB": [], "tx_station": [], "link_rate_kbps": [],
+                        "link_margin_dB": [], "off_axis_deg": [], "best_station": [], "unserved_W": [], "aimed_stations": [], "aimed_targets": []}
 
         def Reset(self, CurrentSimNanos):
             pass
+
+        def _cos_off(self, s, axis_B, site_msg):
+            """Cosine of the angle between a body axis and the direction to a site."""
+            los = np.asarray(site_msg().r_LN_N, float) - np.asarray(s.r_BN_N, float)
+            q = np.asarray(s.sigma_BN, float)
+            s2 = float(q @ q)
+            x1 = np.cross(q, axis_B)  # [BN]^T applied to a body vector (MRP rotation)
+            axis_N = axis_B + (8 * np.cross(q, x1) + 4 * (1 - s2) * x1) / (1 + s2) ** 2
+            return max(-1.0, min(1.0, float(axis_N @ los) / math.sqrt(float(los @ los))))
+
+        def _aimed(self, when, i, msgs):
+            """On target, if the pointing plan has a rule for this kind of site (always true without one)."""
+            return when not in aim or self._cos_off(self.scInMsg(), aim[when][0], msgs[i]) >= aim[when][1]
+
+        def _link(self, i):
+            """(net rate kbit/s, margin dB, angle off the antenna axis) to station i with the current range and attitude."""
+            a, s = self.accInMsgs[i](), self.scInMsg()
+            el = math.degrees(math.asin(max(-1.0, min(1.0, math.cos(st_geo[i][0]) * math.sin(a.elevation)
+                              + math.sin(st_geo[i][0]) * math.cos(a.elevation) * math.cos(a.azimuth)))))
+            off = math.degrees(math.acos(self._cos_off(s, ant_B, self.gsInMsgs[i])))
+            return *link.best_mode(link.cn0(a.slantRange, el, off, st_gt[i])), off
+
+        def _lit(self, i):
+            """Is the Sun high enough at target i? (geocentric vertical: within 0.2 deg of the geodetic one)"""
+            lim = sc.targets[i].min_sun_elevation_deg
+            if lim is None:
+                return True
+            up = np.asarray(self.tgStateMsgs[i]().r_LN_N, float)
+            s = np.asarray(self.sunInMsg().PositionVector, float) - up
+            return float(up @ s) >= math.sin(math.radians(lim)) * math.sqrt(float(up @ up) * float(s @ s))
 
         def _write(self, msg, on, t):
             pl = messaging.DeviceStatusMsgPayload()
@@ -660,15 +850,25 @@ def _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step
             act = [f for f in failures if _active(f, t_h)]
             out_st = {f.target for f in act if f.type == "station_outage"}
             all_out = any(f.type == "station_outage" and not f.target for f in act)
-            st_acc = [bool(m().hasAccess) and not all_out and st_names[i] not in out_st
+            st_acc = [visible(m, st_geo[i]) and not all_out and st_names[i] not in out_st
                       for i, m in enumerate(self.accInMsgs)]
             in_pass = any(st_acc)
-            over_tgt = any(bool(m().hasAccess) for m in self.tgtInMsgs)
+            on_tgt = tuple(i for i, m in enumerate(self.tgtInMsgs)
+                           if visible(m, tg_geo[i]) and self._lit(i) and self._aimed("target_access", i, self.tgStateMsgs))
+            over_tgt = bool(on_tgt)
+            on_st = tuple(i for i, ok in enumerate(st_acc) if ok and self._aimed("ground_pass", i, self.gsInMsgs))
             if self.batInMsg.isWritten():
                 b = self.batInMsg()
                 soc = b.storageLevel / b.storageCapacity if b.storageCapacity > 0 else 0.0
             else:
                 soc = init_soc
+
+            if soc <= 1e-6:
+                self.dead = True
+            elif soc >= RESTART_SOC:
+                self.dead = False
+            dt = 0.0 if self.last_t is None else t_s - self.last_t  # nothing has elapsed at the first call
+            self.last_t = t_s
 
             # battery capacity loss (runtime change of the Basilisk battery's capacity)
             loss = max([f.fraction for f in act if f.type == "battery_capacity_loss"], default=0.0)
@@ -683,8 +883,8 @@ def _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step
                 self._write(self.panelMsgs[k], not dead, CurrentSimNanos)
 
             # loads
-            rate_kbps = comms.housekeeping_kbps if comms.enabled else 0.0
-            n_shed = 0
+            rate_kbps = comms.housekeeping_kbps if comms.enabled and not self.dead else 0.0
+            n_shed, unserved = 0, 0.0
             for k, ((ld, _), msg) in enumerate(zip(sinks, self.loadMsgs)):
                 want = {"always": True, "sunlight": illum > 0.5, "eclipse": illum <= 0.5,
                         "ground_pass": in_pass, "target_access": over_tgt, "never": False}[ld.when]
@@ -700,20 +900,36 @@ def _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step
                     want = False
                 if any(f.type == "load_stuck_on" and (not f.target or f.target == ld.name) for f in act):
                     want = True
+                if want and self.dead:
+                    want, unserved = False, unserved + ld.power_W
                 self._write(msg, want, CurrentSimNanos)
                 if want:
                     rate_kbps += ld.data_rate_kbps
 
             # data budget
             tx = False
+            rate, margin, off, best = 0.0, float("nan"), float("nan"), -1
             if comms.enabled:
-                gen = rate_kbps * step_s
+                tx_dead = any(f.type == "transmitter_failure" for f in act)
+                for i in dl_idx:
+                    if not st_acc[i]:
+                        self.contact_since[i] = None
+                        continue
+                    if self.contact_since[i] is None:
+                        self.contact_since[i] = t_s
+                    r_i, m_i, off_i = self._link(i) if link else (comms.downlink_rate_kbps if i in on_st else 0.0, float("nan"), float("nan"))
+                    if t_s - self.contact_since[i] < comms.acquisition_s:
+                        r_i = 0.0
+                    if best < 0 or r_i > rate or (r_i == rate and m_i > margin):
+                        rate, margin, off, best = r_i, m_i, off_i, i
+                if tx_dead or self.dead:
+                    rate = 0.0
+                self.cap_total_kbit += rate * dt
+                gen = rate_kbps * dt
                 self.gen_kbit += gen
                 self.storage_kbit += gen
-                tx_dead = any(f.type == "transmitter_failure" for f in act)
-                can_dl = any(st_acc[i] for i in dl_idx) and not tx_dead and soc >= comms.min_soc
-                if can_dl and self.storage_kbit > 0:
-                    sent = min(self.storage_kbit, comms.downlink_rate_kbps * step_s)
+                if rate > 0 and soc >= comms.min_soc and self.storage_kbit > 0:
+                    sent = min(self.storage_kbit, rate * dt)
                     self.storage_kbit -= sent
                     self.down_kbit += sent
                     tx = True
@@ -724,24 +940,42 @@ def _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step
 
             L = self.log
             L["t"].append(t_s)
+            L["dead"].append(1.0 if self.dead else 0.0)
             L["storage_MB"].append(self.storage_kbit / 8000.0)
             L["generated_MB"].append(self.gen_kbit / 8000.0)
             L["downlinked_MB"].append(self.down_kbit / 8000.0)
             L["lost_MB"].append(self.lost_kbit / 8000.0)
             L["tx_on"].append(1.0 if tx else 0.0)
             L["shed"].append(float(n_shed))
+            L["unserved_W"].append(unserved)
+            L["capacity_MB"].append(self.cap_total_kbit / 8000.0)
+            L["tx_station"].append(best if tx else -1)
+            L["best_station"].append(best if rate > 0 else -1)
+            L["link_rate_kbps"].append(rate)
+            L["link_margin_dB"].append(margin)
+            L["off_axis_deg"].append(off)
+            L["aimed_stations"].append(on_st)
+            L["aimed_targets"].append(on_tgt)
 
     sw = OpsScheduler()
     sw.eclInMsg.subscribeTo(ecl.eclipseOutMsgs[0])
     sw.batInMsg.subscribeTo(bat.batPowerOutMsg)
+    sw.scInMsg.subscribeTo(scObj.scStateOutMsg)
+    sw.sunInMsg.subscribeTo(sunMsg)
     for g in gs_objs:
         r = messaging.AccessMsgReader()
         r.subscribeTo(g.accessOutMsgs[0])
         sw.accInMsgs.append(r)
+        r = messaging.GroundStateMsgReader()
+        r.subscribeTo(g.currentGroundStateOutMsg)
+        sw.gsInMsgs.append(r)
     for g in tg_objs:
         r = messaging.AccessMsgReader()
         r.subscribeTo(g.accessOutMsgs[0])
         sw.tgtInMsgs.append(r)
+        r = messaging.GroundStateMsgReader()
+        r.subscribeTo(g.currentGroundStateOutMsg)
+        sw.tgStateMsgs.append(r)
 
     def status_msg(initial_on):
         m = messaging.DeviceStatusMsg()

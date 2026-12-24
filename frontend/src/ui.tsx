@@ -52,6 +52,7 @@ export function Num({ value, onChange, step, min, max, nullable, placeholder, wi
         const n = Number(t)
         if (Number.isFinite(n)) onChange(n)
       }}
+      onBlur={() => { if (text.trim() === '' && !nullable && value !== null && value !== undefined) setText(String(value)) }}
     />
   )
 }
