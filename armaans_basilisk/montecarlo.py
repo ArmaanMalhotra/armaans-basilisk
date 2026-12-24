@@ -196,7 +196,7 @@ def run_case(scenario_json: dict, case: dict, curve_points: int = 200) -> dict:
         return {**case, "error": f"{type(exc).__name__}: {exc}"}
     idx = np.linspace(0, len(r.t) - 1, min(curve_points, len(r.t))).astype(int)
     keys = ["min_soc", "settled_min_soc", "deepest_dip", "data_backlog_growing", "downlink_capacity_MB_per_day", "data_generated_MB_per_day", "final_soc", "battery_alarm", "hours_below_alarm", "orbit_avg_margin_W",
-            "orbit_avg_generated_W", "eclipse_fraction", "max_eclipse_minutes", "passes_total",
+            "orbit_avg_generated_W", "orbit_avg_consumed_W", "orbit_avg_unserved_W", "eclipse_fraction", "max_eclipse_minutes", "passes_total",
             "contact_minutes_total", "longest_gap_hours", "altitude_change_km", "usable_contact_minutes",
             "data_generated_MB", "data_downlinked_MB", "data_lost_MB", "final_storage_MB", "max_storage_fraction",
             "downlink_fraction", "target_accesses", "load_shed_minutes", "energy_generated_Wh", "hours_without_power",

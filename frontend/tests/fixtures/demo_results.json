@@ -143,7 +143,7 @@
       "power_W": 6.0,
       "when": "target_access",
       "min_soc": 0.0,
-      "data_rate_kbps": 80000.0,
+      "data_rate_kbps": 100000.0,
       "payload_type": "camera",
       "mounted_on_body": [
        0.0,
@@ -295,7 +295,7 @@
    "orbit_avg_margin_W": 13.286,
    "min_soc": 0.8727,
    "max_eclipse_minutes": 34.63,
-   "data_generated_MB_per_day": 3060.8,
+   "data_generated_MB_per_day": 3823.3,
    "downlink_capacity_MB_per_day": 2773.75,
    "data_lost_MB": 0.0,
    "hours_without_power": 0.0

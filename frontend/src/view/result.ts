@@ -1,0 +1,61 @@
+// A finished run and what was worked out from it, from the engine on this computer or saved with the website.
+import type { RunMeta, Scenario } from '../types'
+import type { Viz } from '../model/flight'
+import { engineUrl, get, post } from '../api'
+
+export type ProblemId = 'flat' | 'low' | 'draining' | 'loses_data' | 'backlog' | 'idle' | 'no_contact' | 'long_gap' | 'falls_early' | 'stays_long' | 'ok'
+export interface Problem { id: ProblemId; [k: string]: any }
+export interface Fix { none?: boolean; lever: 'area' | 'wings' | 'load' | 'battery' | 'speed' | 'station' | 'payload_rate' | 'storage' | 'altitude'; from: number | null; to: number | string; name: string | null; tried: number; summary: Record<string, any>; scenario: Scenario }
+export interface Chance { runs: number; worked: number; errors: number; range95: [number, number]; about: 'data' | 'power'; drivers: { parameter: string; rho: number }[]; dispersions: { parameter: string; distribution?: string; sigma?: number; low?: number; high?: number }[]; lowest: number[]; spare: number[] }
+export interface Case { id: 'fix' | 'panel' | 'station'; what: string | null; start_h?: number; only?: boolean; run_id: string; problem: Problem }
+export interface Row { name: string; group: string; why: string; ok: boolean; lowest: number | null; margin_W: number | null; made: number | null; room: number | null; failed: string[] }
+export interface Life { years: Record<'weak' | 'average' | 'strong', number>; capped: Record<'weak' | 'average' | 'strong', boolean>; mission_years: number; history: any; max_altitude_km: number | null; start_year: number }
+export interface Study {
+  problem: Problem; lifetime: Life | null; fix: Fix | null; cases: Case[]; chance: Chance | null; chance_fix: Chance | null
+  stations: { name: string; lat_deg: number; lon_deg: number; gap_h: number; room: number | null; minutes_per_day: number; more_minutes_per_day: number }[] | null
+  review: { rows: Row[]; cases: number; passed: number; error?: string } | null; done: boolean
+  progress?: { stage: string; done: number; total: number; error: string | null }
+}
+export interface Flown { run: RunMeta; viz: Viz }
+export interface Source {
+  key: string
+  first(): Promise<Flown>
+  study(on: (s: Study) => void, gone: () => boolean): Promise<void>
+  other(c: Case): Promise<Flown>
+  series(): Promise<Record<string, { t_h: number[]; v: number[] }>>
+  export(fmt: string): string
+  validation(): Promise<any>
+}
+const file = async <T>(p: string): Promise<T> => { const r = await fetch(p); if (!r.ok) throw new Error('This saved result could not be loaded. Check your connection and try again.'); return r.json() }
+
+export const saved = (demo: string): Source => {
+  const at = `demo/${demo}/`
+  return {
+    key: demo,
+    first: async () => { const [run, viz] = await Promise.all([file<RunMeta>(at + 'run.json'), file<Viz>(at + 'viz.json')]); return { run, viz } },
+    study: async (on) => on(await file<Study>(at + 'study.json')),
+    other: (c) => file<Flown>(`${at}${c.id}.json`),
+    series: () => file(at + 'series.json'),
+    export: (f) => `${at}export.${f}`,
+    validation: () => file('demo/validation.json'),
+  }
+}
+export const flown = (rid: string): Source => ({
+  key: rid,
+  first: async () => { const [run, viz] = await Promise.all([get<RunMeta>(`/api/runs/${rid}`), get<Viz>(`/api/runs/${rid}/viz`)]); return { run, viz } },
+  async study(on, gone) {
+    await post(`/api/runs/${rid}/study`, {})
+    let was = ''
+    while (!gone()) {
+      const s = await get<Study>(`/api/runs/${rid}/study`), now = JSON.stringify(s)
+      if (now !== was && s.problem) on(s)
+      was = now
+      if (s.done || s.progress?.error) return
+      await new Promise((r) => setTimeout(r, 700))
+    }
+  },
+  other: async (c) => { const [run, viz] = await Promise.all([get<RunMeta>(`/api/runs/${c.run_id}`), get<Viz>(`/api/runs/${c.run_id}/viz`)]); return { run, viz } },
+  series: () => get(`/api/runs/${rid}/series?max_points=600`),
+  export: (f) => engineUrl(`/api/runs/${rid}/export/${f}`),
+  validation: () => get('/api/validation'),
+})

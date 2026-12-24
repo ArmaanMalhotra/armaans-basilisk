@@ -41,6 +41,20 @@ function cellTexture(): THREE.Texture {
   return cellsCache
 }
 
+let glowCache: THREE.Texture | null = null
+/** The same tile, white where there are cells: a panel at work glows through its cells and keeps its pattern. */
+function glowTexture(): THREE.Texture {
+  if (!glowCache) {
+    const c = document.createElement('canvas'), g = c.getContext('2d')!, W = 128
+    c.width = c.height = W
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, W)
+    for (const x of [0, W / 2]) { g.fillStyle = '#fff'; g.fillRect(x + 4, 4, W / 2 - 8, W - 8); g.fillStyle = '#555'; for (let i = 1; i < 4; i++) g.fillRect(x + 4, W * i / 4, W / 2 - 8, 2) }
+    glowCache = new THREE.CanvasTexture(c)
+    glowCache.wrapS = glowCache.wrapT = THREE.RepeatWrapping; glowCache.anisotropy = 8
+  }
+  return glowCache
+}
+
 const BOX = new THREE.BoxGeometry(1, 1, 1), BOX_EDGES = new THREE.EdgesGeometry(BOX)
 const std = (color: string, metalness = 0.5, roughness = 0.45) => new THREE.MeshStandardMaterial({ color, metalness, roughness })
 const line = (color = '#a9b8cf', opacity = 0.75) => new THREE.LineBasicMaterial({ color, transparent: true, opacity })
@@ -144,6 +158,8 @@ export class SatelliteModel {
   shape: Shape | null = null
   /** 0 = solid body, 1 = see through it to the battery. */
   xray = 0
+  /** In sunlight as harsh as space, glossy cells would show as plain white. */
+  matte = false
   private nodes = new Map<string, Node>()
   private lit: PartGroup | null = null
   private glow = new Map<PartGroup, number>()
@@ -195,7 +211,7 @@ export class SatelliteModel {
     }
     const cellMat = () => {
       const t = cellTexture().clone()
-      return new THREE.MeshStandardMaterial({ map: t, metalness: 0.35, roughness: 0.28, emissive: new THREE.Color(COLOR.power), emissiveIntensity: 0 })
+      return new THREE.MeshStandardMaterial({ map: t, metalness: 0.35, roughness: 0.28, emissive: new THREE.Color(COLOR.power), emissiveIntensity: 0, emissiveMap: this.matte ? glowTexture().clone() : null, ...(this.matte && { roughness: 0.62, metalness: 0.2 }) })
     }
     s.wings.forEach((w, i) => {
       const key = `wing:${i}:${w.segments}`, flip = dot(cross(w.across, w.dir), w.normal) < 0, x: Vec3 = flip ? [-w.across[0], -w.across[1], -w.across[2]] : w.across
@@ -295,7 +311,7 @@ export class SatelliteModel {
     if (m instanceof THREE.LineBasicMaterial) { m.color.copy(base.color).lerp(ACCENT, glow); m.opacity = Math.min(1, base.opacity * (n.group === 'body' ? 1 - 0.3 * this.xray : see) + glow * 0.3) }
     else if (m instanceof THREE.MeshStandardMaterial) {
       const cells = n.cells?.includes(m), live = cells ? (this.power[n.panel!] ?? 0) : n.group === 'radio' && this.sending ? 0.5 : n.load !== undefined && this.busy.has(n.load) ? 0.25 : 0
-      if (cells && live > glow * 0.4) { m.emissive.set(COLOR.power); m.emissiveIntensity = live * 0.9 }
+      if (cells && live > glow * 0.4) { m.emissive.set(COLOR.power); m.emissiveIntensity = live * 0.42 }
       else if (live > glow * 0.4) { m.emissive.set(COLOR.data); m.emissiveIntensity = live }
       else if (n.group === 'body' || n.group === 'power') { m.emissive.copy(base.emissive); m.emissiveIntensity = base.k }  // the edges light up; the battery keeps its colour
       else { m.emissive.copy(base.emissive).lerp(ACCENT, glow); m.emissiveIntensity = base.k * (1 - glow) + glow * 0.3 }
@@ -312,6 +328,6 @@ function free(o: THREE.Object3D) {
   o.traverse((x) => {
     const m = x as THREE.Mesh
     if (m.geometry && m.geometry !== BOX && (m.geometry as unknown) !== BOX_EDGES) m.geometry.dispose()
-    for (const y of m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : []) { (y as THREE.MeshStandardMaterial).map?.dispose(); y.dispose() }
+    for (const y of m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : []) { (y as THREE.MeshStandardMaterial).map?.dispose(); (y as THREE.MeshStandardMaterial).emissiveMap?.dispose(); y.dispose() }
   })
 }

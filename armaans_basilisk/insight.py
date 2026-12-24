@@ -14,7 +14,8 @@ Problems are ranked in a fixed order, worst first (RANK). The first one present 
  10. stays_long    it is still up more than five years after the mission (US rule, 47 CFR 25.283(e))
 
 If none is present, the verdict is the tightest margin. Every fix is found by running the full simulation on a few values and
-keeping the smallest that clears the problem with MARGIN to spare. Nothing here is guessed or interpolated.
+keeping the smallest that clears the problem with MARGIN to spare. The fix is then flown again with small random changes. If
+it holds in fewer than HOLDS of those runs, a larger step is flown the same way, up to twice. Nothing is guessed or interpolated.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from .schema import Scenario
 
 RANK = ["flat", "low", "draining", "loses_data", "backlog", "idle", "no_contact", "long_gap", "falls_early", "stays_long", "ok"]
 MARGIN = 0.1       # a fix must leave 10 % to spare, so that small errors do not bring the problem back
+HOLDS = 0.9        # a fix should hold in 9 of 10 runs with small random changes
 MAX_GAP_H = 24.0   # a day without contact: design choice, one missed day of operations
 FCC_YEARS = 5.0
 AREA_RATIO = 3.0   # panels up to 3 times the body's own surface, the same limit the Build page warns at
@@ -153,7 +155,7 @@ def levers(sc: Scenario, p: dict, s: dict) -> list[dict]:
                 def grow(d, v):
                     for x in d["spacecraft"]["solar_panels"]:
                         x["area_m2"] = x["area_m2"] * v / area
-                lever("area", "m2", area, _scale([area * k * f for f in (1, 1.08, 1.16, 1.25, 1.4, 1.6, 2)], area, AREA_RATIO * _surface(sc)), grow)
+                lever("area", "m2", area, _scale([area * k * f for f in (1, 1.08, 1.16, 1.25, 1.4, 1.6, 2)], area, AREA_RATIO * _surface(sc)), grow, limit=AREA_RATIO * _surface(sc))
             elif sp.attitude.mode != "tumbling":
                 axis = list(sp.attitude.pointing_axis_body) if sp.attitude.mode == "sun_pointing" else [0.0, 0.0, 1.0]
                 eff = max([x.efficiency for x in sp.solar_panels] or [0.28])
@@ -161,7 +163,7 @@ def levers(sc: Scenario, p: dict, s: dict) -> list[dict]:
 
                 def wings(d, v):
                     d["spacecraft"]["solar_panels"] = [{"name": f"wing {i}", "normal_body": axis, "area_m2": v / 2, "efficiency": eff, "mount": "wing"} for i in (1, 2)]
-                lever("wings", "m2", area, _scale([ref * f for f in (0.6, 0.75, 0.9, 1.05, 1.25, 1.5, 2)], 0, AREA_RATIO * _surface(sc)), wings)
+                lever("wings", "m2", area, _scale([ref * f for f in (0.6, 0.75, 0.9, 1.05, 1.25, 1.5, 2)], 0, AREA_RATIO * _surface(sc)), wings, limit=AREA_RATIO * _surface(sc))
             per = {ld.name: s["per_load"].get(ld.name, {}).get("on_fraction", 0.0) for ld in sp.loads}
             short = need * (1 + 0.5 * MARGIN) - got
             for ld in sorted(sp.loads, key=lambda x: -x.power_W * max(per[x.name], 1e-3))[:2]:
@@ -189,7 +191,7 @@ def levers(sc: Scenario, p: dict, s: dict) -> list[dict]:
                 def speed(d, v):
                     d["spacecraft"]["comms"]["downlink_rate_kbps"] = v
                 now = c.downlink_rate_kbps
-                lever("speed", "kbps", now, _scale([now * k * f for f in (0.92, 1, 1.08, 1.2, 1.4, 1.7)], now, SPEED_LIMIT_KBPS[band]), speed)
+                lever("speed", "kbps", now, _scale([now * k * f for f in (0.92, 1, 1.08, 1.2, 1.4, 1.7)], now, SPEED_LIMIT_KBPS[band]), speed, limit=SPEED_LIMIT_KBPS[band])
             lever("station", "", None, [g for g in STATIONS if _new_place(sc, g)], _add_station)
             big = max((ld for ld in sp.loads if ld.data_rate_kbps > 0), key=lambda x: x.data_rate_kbps * max(1e-6, s["per_load"].get(x.name, {}).get("on_fraction", 0)), default=None)
             if big and k:
@@ -275,6 +277,28 @@ def find_fix(sc: Scenario, p: dict, s: dict, run: Runner) -> Optional[dict]:
             return {"lever": lv["lever"], "unit": lv["unit"], "from": lv["from"], "to": v["name"] if isinstance(v, dict) else v, "name": lv.get("name"),
                     "tried": tried, "summary": got[i], "scenario": designs[i].model_dump(mode="json")}
     return None
+
+
+def sturdier(sc: Scenario, p: dict, s: dict, fix: dict, cases: list[dict], run: Runner) -> Optional[dict]:
+    """A larger step for a fix that did not hold in enough random runs. The size comes from how far the worst tenth of those
+    runs fell short, and the new design is flown before it is offered."""
+    lv = next((x for x in levers(sc, p, s) if x["lever"] == fix["lever"] and x.get("name") == fix.get("name")), None)
+    if not lv or "limit" not in lv:
+        return None
+    if p["id"] in ("loses_data", "backlog"):
+        have = [c["metrics"]["downlink_capacity_MB_per_day"] / max(1e-9, c["metrics"]["data_generated_MB_per_day"]) for c in cases if "error" not in c]
+    else:
+        have = [1 + c["metrics"]["orbit_avg_margin_W"] / max(1e-9, c["metrics"]["orbit_avg_consumed_W"] + c["metrics"]["orbit_avg_unserved_W"]) for c in cases if "error" not in c]
+    have.sort()
+    worst = have[int(0.6 * (1 - HOLDS) * len(have))] if have else 1.0
+    v = nice(min(lv["limit"], fix["to"] * min(2.5, max(1.1, 1 / max(0.1, worst)))))
+    if v <= fix["to"]:
+        return None
+    d = _with(sc, lambda x: lv["change"](x, v))
+    r = run(try_design, [(d.model_dump(mode="json"),)])[0]
+    if "error" in r or not cleared(d, r, p["id"]):
+        return None
+    return {**fix, "to": v, "tried": fix["tried"] + 1, "summary": r, "scenario": d.model_dump(mode="json")}
 
 
 def next_station(sc: Scenario, s: dict, run: Runner) -> list[dict]:
@@ -381,24 +405,38 @@ def study(sc: Scenario, s: dict, run: Runner, save: Callable[[dict, str], dict],
         out["fix"] = find_fix(sc, p, s, run) or {"none": True}
     report(out)
     step("cases", 0, 1)
-    todo = failures(sc, s)
-    if out["fix"] and out["fix"].get("scenario"):
-        todo.insert(0, {"id": "fix", "what": None, "scenario": out["fix"]["scenario"]})
-    for c, got in zip(todo, run(save, [(c["scenario"], c["id"]) for c in todo]) if todo else []):
-        out["cases"].append({k: v for k, v in c.items() if k != "scenario"} | got)
+
+    def fly(todo: list[dict]) -> list[dict]:
+        got = run(save, [(c["scenario"], c["id"]) for c in todo]) if todo else []
+        return [{k: v for k, v in c.items() if k != "scenario"} | g for c, g in zip(todo, got)]
+    out["cases"] = fly(failures(sc, s))
     report(out)
 
-    def randomly(design: Scenario, key: str, about: str) -> None:
+    about = p.get("tightest", p["id"])
+
+    def randomly(design: Scenario, stage: str) -> tuple[dict, list[dict]]:
         mc = with_spreads(design, runs)
         plan, sj, total = montecarlo.plan(mc), mc.model_dump(mode="json"), mc.monte_carlo.runs
-        step(key, 0, total)
-        got = run(montecarlo.run_case, [(sj, c, 2) for c in plan], lambda i, n: step(key, i, n))
-        out[key] = chance(mc, got, about)
+        step(stage, 0, total)
+        got = run(montecarlo.run_case, [(sj, c, 2) for c in plan], lambda i, n: step(stage, i, n))
+        return chance(mc, got, about), got
+    out["chance"], _ = randomly(sc, "chance")
+    report(out)
+    fix = out["fix"]
+    if fix and fix.get("scenario"):
+        best = None
+        for again in range(3):
+            c, flown = randomly(Scenario.model_validate(fix["scenario"]), "chance_fix")
+            if best is None or c["worked"] > best[1]["worked"]:
+                best = (fix, c)
+            if again == 2 or c["worked"] >= HOLDS * c["runs"]:
+                break
+            fix = sturdier(sc, p, s, fix, flown, run)
+            if not fix:
+                break
+        out["fix"], out["chance_fix"] = best
+        out["cases"] = fly([{"id": "fix", "what": None, "scenario": best[0]["scenario"]}]) + out["cases"]
         report(out)
-    about = p.get("tightest", p["id"])
-    randomly(sc, "chance", about)
-    if out["fix"] and out["fix"].get("scenario"):
-        randomly(Scenario.model_validate(out["fix"]["scenario"]), "chance_fix", about)
     step("stations", 0, 1)
     out["stations"] = next_station(sc, s, run)
     report(out)

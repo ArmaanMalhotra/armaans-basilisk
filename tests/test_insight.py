@@ -105,6 +105,25 @@ def test_the_fix_really_fixes_it_and_is_the_smallest_tried(n, lever):
         assert not insight.cleared(smaller, run_scenario(smaller, light=True).summary, p["id"])
 
 
+def test_a_fix_that_fails_random_runs_is_made_larger():
+    """Random runs where the worst tenth can send only 60 % of what is made ask for about 1/0.6 of the speed, and it is flown."""
+    sc = demo(1, hours=12, step=30)
+    s = run_scenario(sc, light=True).summary
+    p = {"id": "backlog", "made": 3000.0, "room": 2000.0}
+    fix = {"lever": "speed", "name": None, "to": 3000.0, "from": 2000.0, "unit": "kbps", "tried": 3, "summary": {}, "scenario": {}}
+    cases = [{"metrics": {"downlink_capacity_MB_per_day": 60.0 if i < 10 else 120.0, "data_generated_MB_per_day": 100.0}} for i in range(100)]
+    flown = []
+
+    def run(fn, args, progress=None):
+        flown.extend(args)
+        return [{**FINE, "downlink_capacity_MB_per_day": 200.0}]
+    big = insight.sturdier(sc, p, s, fix, cases, run)
+    assert big["to"] == 5000.0 and big["tried"] == 4 and len(flown) == 1
+    assert big["scenario"]["spacecraft"]["comms"]["downlink_rate_kbps"] == 5000.0
+    at_limit = {**fix, "to": 20000.0}
+    assert insight.sturdier(sc, p, s, at_limit, cases, run) is None, "no faster than the band allows"
+
+
 def test_battery_depth_is_not_just_the_starting_charge():
     t = np.arange(0, 5.0)
     d = battery_depth(t, np.array([0.5, 0.9, 1.0, 0.8, 1.0]))
