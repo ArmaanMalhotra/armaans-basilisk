@@ -174,6 +174,9 @@ class SolarPanel(_Model):
     normal_body: Vec3 = Field([0.0, 0.0, 1.0], description="Outward panel normal in body axes.")
     area_m2: float = Field(0.06, gt=0, le=200)
     efficiency: float = Field(0.28, gt=0, le=0.5, description="Cell efficiency x packing factor.")
+    mount: Literal["auto", "body", "wing"] = Field(
+        "auto", description="How it is drawn: flat on the body, or on a wing that folds out. 'auto' = a wing if it is larger than "
+        "the face it sits on. Does not change the physics.")
 
 
 class Load(_Model):
@@ -185,6 +188,10 @@ class Load(_Model):
     min_soc: float = Field(0.0, ge=0, le=1, description="Load shedding: switch off below this state of charge "
                            "(back on 5 points above it). 0 = never shed.")
     data_rate_kbps: float = Field(0.0, ge=0, le=1e7, description="Data produced while on (kbit/s). >0 makes this a payload.")
+    payload_type: Optional[Literal["camera", "radar", "radio", "laser", "sensor"]] = Field(
+        None, description="Marks this as a payload and sets how it is drawn. Blank = an ordinary power user.")
+    mounted_on_body: Optional[Vec3] = Field(
+        None, description="Side of the body the payload sits on and looks out of. Drawn only: the pointing settings aim it.")
 
 
 class Battery(_Model):
@@ -258,13 +265,29 @@ class Comms(_Model):
     housekeeping_kbps: float = Field(0.5, ge=0, le=1e6, description="Telemetry produced all the time (kbit/s).")
     min_soc: float = Field(0.0, ge=0, le=1, description="Do not transmit below this state of charge.")
     stations: Optional[list[str]] = Field(None, description="Stations used for downlink (default: all).")
+    band: Optional[Literal["uhf", "s_band", "x_band"]] = Field(
+        None, description="Radio band, which sets the antenna drawn and the width of its beam. Blank = from the link's frequency, "
+        "or from the data rate.")
+    antenna_side_body: Optional[Vec3] = Field(
+        None, description="Side the antenna is drawn on when there is no link budget. Blank = the axis aimed at stations.")
     acquisition_s: float = Field(0.0, ge=0, le=600, description="Time lost at the start of each contact (lock, handshake).")
     link: Optional[RfLink] = Field(None, description="RF link budget. If set, it replaces downlink_rate_kbps.")
 
 
+# Body sizes in metres (x, y, z) and typical mass. 1U-12U: CubeSat Design Specification rev. 14.1. 16U: 454 mm rails, KosmoLab
+# deployer data. 50 kg: BlackSky Global-1 to 4 (FCC filing SAT-MOD-20190314-00015; 56 kg, eoPortal). 100 kg: SkySat-C (110 kg, ESA and
+# eoPortal). 200 kg: the ESPA secondary-payload envelope, 24 x 28 x 38 in and 181 kg.
+BODY_SIZES_M = {
+    "1U": (0.1, 0.1, 0.1135), "3U": (0.1, 0.1, 0.3405), "6U": (0.2263, 0.1, 0.366), "12U": (0.2263, 0.2263, 0.366),
+    "16U": (0.2263, 0.2263, 0.454), "50kg": (0.55, 0.67, 0.86), "100kg": (0.6, 0.6, 0.95), "200kg": (0.61, 0.71, 0.965),
+}
+
+
 class Spacecraft(_Model):
     name: str = "MySat"
-    form_factor: Literal["1U", "3U", "6U", "12U", "custom"] = "3U"
+    form_factor: Literal["1U", "3U", "6U", "12U", "16U", "50kg", "100kg", "200kg", "custom"] = "3U"
+    dimensions_m: Optional[Annotated[list[Annotated[float, Field(gt=0.01, le=20)]], Field(min_length=3, max_length=3)]] = Field(
+        None, description="Body width, depth and height along x, y and z. Blank = the usual size for the form factor.")
     mass_kg: float = Field(4.0, gt=0, le=20000)
     inertia_kg_m2: Annotated[list[Vec3], Field(min_length=3, max_length=3)] = Field(
         [[0.033, 0.0, 0.0], [0.0, 0.033, 0.0], [0.0, 0.0, 0.0067]],
@@ -278,6 +301,10 @@ class Spacecraft(_Model):
     battery: Battery = Field(default_factory=Battery)
     power_losses: PowerLosses = Field(default_factory=PowerLosses)
     comms: Comms = Field(default_factory=Comms)
+
+    def body_size_m(self) -> Optional[tuple[float, float, float]]:
+        """Body dimensions, or None when a custom body has not been given any."""
+        return tuple(self.dimensions_m) if self.dimensions_m else BODY_SIZES_M.get(self.form_factor)
 
     @field_validator("inertia_kg_m2")
     @classmethod

@@ -33,12 +33,9 @@ def decimal_year(dt) -> float:
     return dt.year + (dt.timetuple().tm_yday - 1 + dt.hour / 24) / 365.25
 
 
-FORMS_M = {"1U": (0.1, 0.1, 0.1135), "3U": (0.1, 0.1, 0.3405), "6U": (0.2263, 0.1, 0.366), "12U": (0.2263, 0.2263, 0.366)}
-
-
 def tumbling_area_m2(sc: Scenario):
-    """Average cross-section of a tumbling CubeSat: a quarter of the surface, with panels larger than their face taken as deployed."""
-    dims = FORMS_M.get(sc.spacecraft.form_factor)
+    """Average cross-section of a tumbling satellite: a quarter of the surface, with panels larger than their face taken as deployed."""
+    dims = sc.spacecraft.body_size_m()
     if not dims:
         return None
     x, y, z = dims

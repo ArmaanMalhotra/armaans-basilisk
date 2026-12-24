@@ -1,0 +1,35 @@
+schema_version: 1.0.0
+name: Optical ground-station tracking (point at Chicago)
+description: >
+  The spacecraft keeps its +Z axis (e.g. a laser terminal) aimed at the Chicago ground station
+  the whole time. Watch the pointing law swing the body around during each pass.
+simulation:
+  start_utc: '2027-03-21T00:00:00Z'
+  duration_hours: 12
+  step_s: 5
+environment:
+  gravity: j2
+orbit:
+  type: sun_synchronous
+  altitude_km: 525
+  ltan_hours: 22.5
+spacecraft:
+  name: Tracker-3U
+  form_factor: 3U
+  mass_kg: 4
+  inertia_kg_m2: [[0.0335, 0, 0], [0, 0.0335, 0], [0, 0, 0.0067]]
+  attitude:
+    mode: ground_station_tracking
+    pointing_axis_body: [0, 0, 1]
+    target_station: Chicago
+    control: ideal
+  solar_panels:
+    - {name: wing, normal_body: [0, 0, -1], area_m2: 0.12, efficiency: 0.28}
+  loads:
+    - {name: bus, power_W: 3, when: always}
+  battery:
+    capacity_Wh: 38.5
+    initial_soc: 0.9
+    min_soc_alarm: 0.3
+ground_stations:
+  - {name: Chicago, lat_deg: 41.789, lon_deg: -87.600, alt_m: 180, min_elevation_deg: 20}

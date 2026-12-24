@@ -71,9 +71,12 @@ export interface Attitude {
   control_gain_P: number
 }
 
-export interface SolarPanel { name: string; normal_body: Vec3; area_m2: number; efficiency: number }
+export interface SolarPanel { name: string; normal_body: Vec3; area_m2: number; efficiency: number; mount?: 'auto' | 'body' | 'wing' }
+export type PayloadType = 'camera' | 'radar' | 'radio' | 'laser' | 'sensor'
+export type Band = 'uhf' | 's_band' | 'x_band'
+export type FormFactor = '1U' | '3U' | '6U' | '12U' | '16U' | '50kg' | '100kg' | '200kg' | 'custom'
 export type LoadWhen = 'always' | 'sunlight' | 'eclipse' | 'ground_pass' | 'target_access' | 'never'
-export interface Load { name: string; power_W: number; when: LoadWhen; min_soc: number; data_rate_kbps: number }
+export interface Load { name: string; power_W: number; when: LoadWhen; min_soc: number; data_rate_kbps: number; payload_type?: PayloadType | null; mounted_on_body?: Vec3 | null }
 export interface ImportNote { kind: 'copied' | 'changed' | 'assumed'; text: string }
 export interface ImportResult { source: string; scenario: Scenario; notes: ImportNote[] }
 export interface PowerLosses { array_to_bus: number; battery_charge: number; battery_discharge: number }
@@ -119,12 +122,15 @@ export interface Comms {
   min_soc: number
   stations: string[] | null
   acquisition_s: number
+  band?: Band | null
+  antenna_side_body?: Vec3 | null
   link: RfLink | null
 }
 
 export interface Spacecraft {
   name: string
-  form_factor: '1U' | '3U' | '6U' | '12U' | 'custom'
+  form_factor: FormFactor
+  dimensions_m?: Vec3 | null
   mass_kg: number
   inertia_kg_m2: [Vec3, Vec3, Vec3]
   attitude: Attitude

@@ -161,22 +161,7 @@ export const DVB_S2: [number, number][] = [
   [0.490243, -2.35], [0.988858, 1.0], [1.487473, 4.03], [2.228124, 7.91], [2.966728, 10.21], [3.703295, 12.73],
 ]
 
-/** Fill in fields added after a scenario was saved in the browser or shared as a link. */
-export function upgradeScenario(s: any) {
-  s.targets ??= []
-  s.failures ??= []
-  s.sweep ??= { axes: [] }
-  s.mission ??= {}
-  s.spacecraft.attitude.plan ??= []
-  s.spacecraft.attitude.slew_rate_deg_s ??= 1
-  s.mission = { primary_mission_years: 2, collision_avoidance: false, propulsive_disposal: false, smallest_dimension_cm: 10,
-    satellites_in_application: 1, disposal_drag_area_m2: null, ...s.mission }
-  s.spacecraft.comms = { enabled: false, downlink_rate_kbps: 9.6, transmitter_power_W: 4, storage_capacity_MB: 1000, initial_storage_MB: 0,
-    housekeeping_kbps: 0.5, min_soc: 0, stations: null, acquisition_s: 0, link: null, ...s.spacecraft.comms }
-  if (s.spacecraft.comms.link) s.spacecraft.comms.link = { ...DEFAULT_LINK, ...s.spacecraft.comms.link }
-  for (const l of s.spacecraft.loads ?? []) { l.min_soc ??= 0; l.data_rate_kbps ??= 0 }
-  return s
-}
+export { upgradeScenario } from './model/scenario'
 
 export const DISPERSION_INFO: Record<DispersionParam, string> = {
   'battery.initial_soc': 'Battery charge at the start (0–1).',

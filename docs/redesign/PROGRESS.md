@@ -9,11 +9,10 @@ Read `SPEC.md` first, then this file.
 
 ## In progress
 
-- Milestone 1: audit and "before" screenshots.
+- Milestone 3: satellite model, then Build in Simple mode.
 
 ## Backlog (ranked)
 
-2. Setting registry, defaults, schema additions, tests
 3. Satellite model component, Build in Simple mode
 4. 3D library trial, globe with satellite, orbit, stations, data beam
 5. View first screen: verdict, fix finder, random runs, layer switches, time bar
@@ -29,6 +28,8 @@ Read `SPEC.md` first, then this file.
 |---|---|
 | Carried over the uncommitted browser-engine work, unchanged | `79b6b66` |
 | Saved the specification | `0f90d12` |
+| 1. Audit and "before" screenshots | `f137d19` |
+| 2. Setting registry, defaults, schema additions, design model, quick estimate, five demo designs, tests | next commit |
 
 ## Blocked
 
@@ -38,6 +39,9 @@ Nothing.
 
 1. **The in-browser simulator is retired from the site.** The uncommitted work on `main` let visitors run their own designs inside the page. The spec says a changed design needs the local install, and that nothing may load from other sites; that engine loads from a CDN. The code stays in the repo and its tests still run.
 2. **New demos live in `armaans_basilisk/demos/`.** The eight old examples stay in `examples/`, because the tests and the validation suite use them.
+
+3. **Radar demo asks for more than a real radar would.** Real ones run for minutes per orbit. This one wants the whole daylight half, which is what makes power the problem. The file says so.
+4. **Quick estimate.** The browser runs a small simulation of its own on a simplified orbit. Against Basilisk it is within 10% on every demo, usually 1 to 3%. The largest gap is data the 6U imager can send (9%), because the estimate guesses how long each turn takes.
 
 ## Needs the owner
 

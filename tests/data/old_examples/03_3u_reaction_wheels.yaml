@@ -1,0 +1,41 @@
+schema_version: 1.0.0
+name: 3U with reaction wheels, sun pointing (closed loop)
+description: >
+  Same idea as an ideal sun-pointer, but the attitude is flown by Basilisk's MRP feedback
+  controller and three reaction wheels, so you can see the slew, settling and wheel power.
+simulation:
+  start_utc: '2027-03-21T00:00:00Z'
+  duration_hours: 3
+  step_s: 0.5
+  output_step_s: 5
+environment:
+  gravity: j2
+orbit:
+  type: keplerian
+  altitude_km: 500
+  inclination_deg: 97.4
+  raan_deg: 30
+spacecraft:
+  name: RW-3U
+  form_factor: 3U
+  mass_kg: 4
+  inertia_kg_m2: [[0.0335, 0, 0], [0, 0.0335, 0], [0, 0, 0.0067]]
+  attitude:
+    mode: sun_pointing
+    pointing_axis_body: [0, 0, 1]
+    control: reaction_wheels
+    wheel_max_torque_Nm: 0.002
+    wheel_max_momentum_Nms: 0.05
+    wheel_power_W: 0.3
+    control_gain_K: 0.0005
+    control_gain_P: 0.01
+  solar_panels:
+    - {name: wings, normal_body: [0, 0, 1], area_m2: 0.12, efficiency: 0.28}
+  loads:
+    - {name: bus, power_W: 3, when: always}
+  battery:
+    capacity_Wh: 30
+    initial_soc: 0.7
+    min_soc_alarm: 0.3
+ground_stations:
+  - {name: Chicago, lat_deg: 41.789, lon_deg: -87.600, alt_m: 180, min_elevation_deg: 10}

@@ -1,0 +1,71 @@
+schema_version: 1.0.0
+name: PULSE-A-like 3U, sun-synchronous, laser downlink over Chicago
+description: >
+  Illustrative 3U CubeSat inspired by UChicago's PULSE-A laser-communication mission.
+  The numbers are placeholders, not team data - replace them with your own power budget.
+  Sun-pointing with two deployable wings; the laser payload runs during ground passes (shed below 45 %
+  charge) and housekeeping + science data go down over a 9.6 kbit/s UHF radio.
+simulation:
+  start_utc: '2027-03-21T00:00:00Z'
+  duration_hours: 48
+  step_s: 10
+environment:
+  gravity: j2
+  sun_gravity: true
+  moon_gravity: true
+  drag: true
+  drag_coefficient: 2.2
+  drag_area_m2: 0.03
+orbit:
+  type: sun_synchronous
+  altitude_km: 525
+  ltan_hours: 10.5
+  true_anomaly_deg: 0
+spacecraft:
+  name: PULSE-A-like
+  form_factor: 3U
+  mass_kg: 4.0
+  inertia_kg_m2: [[0.0335, 0, 0], [0, 0.0335, 0], [0, 0, 0.0067]]
+  attitude:
+    mode: sun_pointing
+    pointing_axis_body: [0, 0, 1]
+    control: ideal
+  solar_panels:
+    - {name: wing_1, normal_body: [0, 0, 1], area_m2: 0.03, efficiency: 0.28}
+    - {name: wing_2, normal_body: [0, 0, 1], area_m2: 0.03, efficiency: 0.28}
+    - {name: body_+X, normal_body: [1, 0, 0], area_m2: 0.03, efficiency: 0.28}
+  loads:
+    - {name: bus_avionics, power_W: 3.0, when: always}
+    - {name: adcs, power_W: 1.5, when: always}
+    - {name: heaters, power_W: 2.0, when: eclipse}
+    - {name: laser_payload, power_W: 12.0, when: ground_pass, min_soc: 0.45}
+    - {name: science_sensor, power_W: 1.0, when: always, data_rate_kbps: 1.0}
+  battery:
+    capacity_Wh: 30
+    initial_soc: 0.7
+    min_soc_alarm: 0.4
+  comms:
+    enabled: true
+    downlink_rate_kbps: 9.6
+    transmitter_power_W: 4.0
+    storage_capacity_MB: 256
+    housekeeping_kbps: 0.5
+    min_soc: 0.3
+ground_stations:
+  - {name: Chicago (UChicago), lat_deg: 41.789, lon_deg: -87.600, alt_m: 180, min_elevation_deg: 15}
+  - {name: Boulder, lat_deg: 40.0150, lon_deg: -105.2705, alt_m: 1655, min_elevation_deg: 10}
+monte_carlo:
+  runs: 200
+  seed: 2027
+  dispersions:
+    - {parameter: panels.efficiency_scale, distribution: normal, sigma: 0.05}
+    - {parameter: loads.power_scale, distribution: normal, sigma: 0.10}
+    - {parameter: battery.initial_soc, distribution: uniform, low: 0.5, high: 1.0}
+    - {parameter: panels.area_scale, distribution: normal, sigma: 0.25}   # partial wing deployment
+    - {parameter: battery.capacity_Wh, distribution: normal, sigma: 5}   # cell ageing / tolerance
+    - {parameter: orbit.ltan_hours, distribution: uniform, low: 9.0, high: 12.0}
+    - {parameter: simulation.start_offset_days, distribution: uniform, low: 0, high: 365}
+sweep:
+  axes:
+    - {parameter: battery.capacity_Wh, values: [15, 20, 30, 40, 50]}
+    - {parameter: panels.area_scale, values: [0.4, 0.6, 0.8, 1.0, 1.25]}

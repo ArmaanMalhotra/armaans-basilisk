@@ -667,6 +667,7 @@ def _convert(p, margins):
         "orbit": orbit, "ground_stations": stations, "targets": targets, "mission": {"primary_mission_years": min(30.0, max(0.0, years))},
         "spacecraft": {
             "name": pr.root["name"], "form_factor": ff, "mass_kg": round(mass, 4),
+            "dimensions_m": [round(v, 4) for v in dims] if ff == "custom" else None,
             "inertia_kg_m2": [[round(inertia[0], 6), 0, 0], [0, round(inertia[1], 6), 0], [0, 0, round(inertia[2], 6)]],
             "attitude": {"mode": "sun_pointing", "pointing_axis_body": [0, 0, 1]},
             "solar_panels": [{"name": "equivalent array", "normal_body": [0, 0, 1], "area_m2": round(area, 6), "efficiency": round(eff, 6)}],

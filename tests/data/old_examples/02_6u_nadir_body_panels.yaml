@@ -1,0 +1,52 @@
+schema_version: 1.0.0
+name: 6U Earth-observer, nadir pointing, body-mounted panels
+description: >
+  Nadir-pointing 6U imager in an ISS-like orbit. Body-mounted panels on four faces show
+  how power swings around the orbit when you cannot sun-point.
+simulation:
+  start_utc: '2027-06-21T00:00:00Z'
+  duration_hours: 24
+  step_s: 10
+environment:
+  gravity: j2
+orbit:
+  type: keplerian
+  altitude_km: 420
+  eccentricity: 0.0005
+  inclination_deg: 51.6
+  raan_deg: 120
+  arg_perigee_deg: 0
+  true_anomaly_deg: 0
+spacecraft:
+  name: EO-6U
+  form_factor: 6U
+  mass_kg: 10
+  inertia_kg_m2: [[0.13, 0, 0], [0, 0.10, 0], [0, 0, 0.05]]
+  attitude:
+    mode: nadir_pointing
+    pointing_axis_body: [0, 0, 1]
+    secondary_axis_body: [1, 0, 0]
+    control: ideal
+  solar_panels:
+    - {name: zenith_-Z, normal_body: [0, 0, -1], area_m2: 0.06, efficiency: 0.29}
+    - {name: side_+Y, normal_body: [0, 1, 0], area_m2: 0.066, efficiency: 0.29}
+    - {name: side_-Y, normal_body: [0, -1, 0], area_m2: 0.066, efficiency: 0.29}
+    - {name: ram_+X, normal_body: [1, 0, 0], area_m2: 0.03, efficiency: 0.29}
+  loads:
+    - {name: bus, power_W: 5, when: always}
+    - {name: camera, power_W: 8, when: sunlight}
+    - {name: s_band_tx, power_W: 10, when: ground_pass}
+  battery:
+    capacity_Wh: 80
+    initial_soc: 0.9
+    min_soc_alarm: 0.3
+ground_stations:
+  - {name: Svalbard, lat_deg: 78.23, lon_deg: 15.39, alt_m: 450, min_elevation_deg: 5}
+  - {name: Wallops, lat_deg: 37.94, lon_deg: -75.46, alt_m: 10, min_elevation_deg: 10}
+  - {name: Chicago, lat_deg: 41.789, lon_deg: -87.600, alt_m: 180, min_elevation_deg: 10}
+monte_carlo:
+  runs: 100
+  seed: 1
+  dispersions:
+    - {parameter: orbit.raan_deg, distribution: uniform, low: 0, high: 360}
+    - {parameter: loads.power_scale, distribution: normal, sigma: 0.1}
