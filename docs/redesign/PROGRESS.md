@@ -9,11 +9,10 @@ Read `SPEC.md` first, then this file.
 
 ## In progress
 
-- Milestone 3: satellite model, then Build in Simple mode.
+- Milestone 4: the globe (3D library trial, orbit, stations, data beam). The engine side of milestone 5 is already in: `insight.py` (verdict, tested fix, random runs), `/api/runs/{id}/study`, `viz_payload`.
 
 ## Backlog (ranked)
 
-3. Satellite model component, Build in Simple mode
 4. 3D library trial, globe with satellite, orbit, stations, data beam
 5. View first screen: verdict, fix finder, random runs, layer switches, time bar
 6. View detail sections
@@ -29,7 +28,9 @@ Read `SPEC.md` first, then this file.
 | Carried over the uncommitted browser-engine work, unchanged | `79b6b66` |
 | Saved the specification | `0f90d12` |
 | 1. Audit and "before" screenshots | `f137d19` |
-| 2. Setting registry, defaults, schema additions, design model, quick estimate, five demo designs, tests | next commit |
+| 2. Setting registry, defaults, schema additions, design model, quick estimate, five demo designs, tests | `c03b5ef` |
+| Milestone 3: Build in Simple mode with the live satellite | `eecbcab` |
+| Milestone 3 review: 12 findings fixed on Build. Engine: verdict, tested fix, random runs, what-if cases, compact flight data, demo builder | this commit |
 
 ## Blocked
 
@@ -46,3 +47,23 @@ Nothing.
 ## Needs the owner
 
 Nothing yet.
+
+### Review after milestone 3, and what changed
+
+| Found | Changed |
+|---|---|
+| A very low orbit was accepted without comment | A note says how long drag lets it stay up; impossible orbits are blocked with a reason |
+| "Longest shadow" was only right for the start date | It is now the longest of the whole year |
+| Size gave different results depending on click order | A size always sets its usual mass, panel area and battery |
+| Storage had no visible effect | The data readout says when storage fills up and how much is lost |
+| Big satellites were cropped, wing span measured the wrong pair | The camera refits, the longest pair is measured |
+| Odd values passed silently | Notes for very light mass and very fast radios |
+| Readouts gave numbers, not answers | They lead with "spare", "short", "too much", and clicking one opens the inputs that change it |
+| The laser's own data link looked simulated | A note says only its power and aim are |
+
+### Decisions in this step
+
+- A fix must clear the problem with 10% to spare, and is the smallest of the values tried. All values are full simulations.
+- The random runs use the design's own spreads, or a short list of usual ones (`insight.spreads`) if it has none.
+- The next ground station is chosen by flying the mission again with each place added, not with a separate planner.
+- Downloads on the website have one row every 30 s (10 s for the tumbling satellite) to stay small. The engine on a computer gives every row.

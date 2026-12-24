@@ -180,6 +180,11 @@ def _worker_init():
     import Basilisk.simulation.spacecraft  # noqa: F401  (warm the import once per worker)
 
 
+def worked(summary: dict) -> bool:
+    """A run worked if the battery never fell below the alarm and all the data can get down."""
+    return not (summary.get("battery_alarm") or summary.get("data_lost_MB", 0) > 0 or summary.get("data_backlog_growing"))
+
+
 def run_case(scenario_json: dict, case: dict, curve_points: int = 200) -> dict:
     from .engine import run_scenario
 
@@ -190,7 +195,7 @@ def run_case(scenario_json: dict, case: dict, curve_points: int = 200) -> dict:
     except Exception as exc:  # report per-case failures instead of killing the batch
         return {**case, "error": f"{type(exc).__name__}: {exc}"}
     idx = np.linspace(0, len(r.t) - 1, min(curve_points, len(r.t))).astype(int)
-    keys = ["min_soc", "final_soc", "battery_alarm", "hours_below_alarm", "orbit_avg_margin_W",
+    keys = ["min_soc", "settled_min_soc", "deepest_dip", "data_backlog_growing", "downlink_capacity_MB_per_day", "data_generated_MB_per_day", "final_soc", "battery_alarm", "hours_below_alarm", "orbit_avg_margin_W",
             "orbit_avg_generated_W", "eclipse_fraction", "max_eclipse_minutes", "passes_total",
             "contact_minutes_total", "longest_gap_hours", "altitude_change_km", "usable_contact_minutes",
             "data_generated_MB", "data_downlinked_MB", "data_lost_MB", "final_storage_MB", "max_storage_fraction",
@@ -200,6 +205,7 @@ def run_case(scenario_json: dict, case: dict, curve_points: int = 200) -> dict:
         **case,
         "metrics": {k: r.summary[k] for k in keys if r.summary.get(k) is not None},
         "failed": bool(r.summary["battery_alarm"]),
+        "worked": worked(r.summary),
         "curve_t_h": (r.t[idx] / 3600).round(4).tolist(),
         "curve_soc": r.series["soc"][idx].round(5).tolist(),
     }
@@ -267,6 +273,8 @@ def aggregate(sc: Scenario, cases: list[dict]) -> dict:
     lo, hi = wilson(k, n)
     mins = np.array([c["metrics"]["min_soc"] for c in ok]) if ok else np.array([])
     pct = {f"p{q}": round(float(np.percentile(mins, q)), 4) for q in (1, 5, 50, 95, 99)} if n else {}
+    settled = np.array([c["metrics"].get("settled_min_soc", c["metrics"]["min_soc"]) for c in ok])
+    settled_pct = {f"p{q}": round(float(np.percentile(settled, q)), 4) for q in (1, 5, 50, 95, 99)} if n else {}
     by_metric = {}
     for key in sorted({k for c in ok for k in c["metrics"]}):
         got = [c for c in ok if c["metrics"].get(key) is not None]
@@ -288,6 +296,8 @@ def aggregate(sc: Scenario, cases: list[dict]) -> dict:
         "failure_rate": round(k / n, 5) if n else None,
         "failure_rate_ci95": [round(lo, 5), round(hi, 5)],
         "min_soc_percentiles": pct,
+        "settled_min_soc_percentiles": settled_pct,
+        "worked": sum(bool(c.get("worked")) for c in ok),
         "min_soc_mean": round(float(mins.mean()), 4) if n else None,
         "sensitivity": sens,
         "sensitivity_by_metric": by_metric,

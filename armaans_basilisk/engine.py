@@ -209,6 +209,7 @@ def run_scenario(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int
             at = np.clip(np.searchsorted(lt, t - 1e-6), 0, len(lt) - 1)  # states, not ramps: take the sample itself
             S["downlink_capacity_MB"] = np.asarray(sched.log["capacity_MB"])[at]
             S["link_rate_kbps"] = np.asarray(sched.log["link_rate_kbps"], float)[at]
+            S["tx_station"] = np.asarray(sched.log["tx_station"], float)[at]  # which ground station is receiving, -1 = none
             if sc.spacecraft.comms.link:
                 S["link_margin_dB"] = np.asarray(sched.log["link_margin_dB"], float)[at]
 
@@ -481,6 +482,20 @@ def _mean_altitude_change(t, alt, period: float) -> float:
     return float(np.mean(alt[last]) - np.mean(alt[first]))
 
 
+def battery_depth(t, soc) -> dict:
+    """How far the battery really drains. The lowest charge of a run is often just the charge it started with, so two other
+    numbers are reported: the deepest fall from any earlier high point, and the lowest charge once the battery has settled,
+    which is after it was first full, or after half the run if it never fills."""
+    high = np.maximum.accumulate(soc)
+    i = int(np.argmax(high - soc))
+    full = np.flatnonzero(soc >= 0.99)
+    at = min(t[full[0]] if len(full) else np.inf, t[0] + 0.5 * (t[-1] - t[0]))
+    late = np.flatnonzero(t >= at)
+    j = int(late[np.argmin(soc[late])]) if len(late) else int(np.argmin(soc))
+    return {"deepest_dip": round(float(high[i] - soc[i]), 4), "deepest_dip_s": float(t[i]),
+            "settled_min_soc": round(float(soc[j]), 4), "settled_min_soc_s": float(t[j])}
+
+
 def summarize(sc: Scenario, t, S, passes, eclipses, meta) -> dict:
     all_passes = passes
     passes = [p for p in all_passes if p.get("kind", "station") == "station"]
@@ -536,6 +551,7 @@ def summarize(sc: Scenario, t, S, passes, eclipses, meta) -> dict:
         "min_soc_utc_s": float(t[i_min]),
         "final_soc": round(float(soc[-1]), 4),
         "soc_alarm_threshold": alarm,
+        **battery_depth(t, soc),
         "battery_alarm": bool(below.any()) or float(soc[i_min]) <= 1e-6,
         "hours_below_alarm": round(float(np.sum(dt[below])) / 3600, 3),
         "battery_full_fraction": round(float(np.mean(soc > 0.999)), 3),

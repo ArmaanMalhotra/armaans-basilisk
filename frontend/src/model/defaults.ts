@@ -7,10 +7,10 @@ const CDS = 'CubeSat Design Specification rev. 14.1 (Cal Poly, 2022): size, and 
 /** dims in m along x, y, z. mass = usual mass, massLimit = usual launch limit, kg. area (m²) and battery (Wh) = [slider start, typical, slider end]. */
 export const BODIES: Record<Exclude<FormFactor, 'custom'>, BodySize> = {
   '1U': { label: '1U', dims: [0.1, 0.1, 0.1135], mass: 1.3, massLimit: 2, area: [0.01, 0.04, 0.12], battery: [5, 10, 40], source: CDS },
-  '3U': { label: '3U', dims: [0.1, 0.1, 0.3405], mass: 4, massLimit: 6, area: [0.02, 0.12, 0.4], battery: [10, 40, 120], source: CDS },
-  '6U': { label: '6U', dims: [0.2263, 0.1, 0.366], mass: 10, massLimit: 12, area: [0.05, 0.2, 0.8], battery: [20, 77, 250], source: CDS },
-  '12U': { label: '12U', dims: [0.2263, 0.2263, 0.366], mass: 20, massLimit: 24, area: [0.05, 0.36, 1.4], battery: [40, 150, 500], source: CDS },
-  '16U': { label: '16U', dims: [0.2263, 0.2263, 0.454], mass: 27, massLimit: 40, area: [0.1, 0.5, 2], battery: [40, 200, 700], source: '454 mm rails and 40 kg limit: KosmoLab 16U deployer' },
+  '3U': { label: '3U', dims: [0.1, 0.1, 0.3405], mass: 4, massLimit: 6, area: [0.02, 0.12, 0.3], battery: [10, 40, 120], source: CDS },
+  '6U': { label: '6U', dims: [0.2263, 0.1, 0.366], mass: 10, massLimit: 12, area: [0.05, 0.2, 0.5], battery: [20, 77, 250], source: CDS },
+  '12U': { label: '12U', dims: [0.2263, 0.2263, 0.366], mass: 20, massLimit: 24, area: [0.05, 0.36, 1], battery: [40, 150, 500], source: CDS },
+  '16U': { label: '16U', dims: [0.2263, 0.2263, 0.454], mass: 27, massLimit: 40, area: [0.1, 0.5, 1.4], battery: [40, 200, 700], source: '454 mm rails and 40 kg limit: KosmoLab 16U deployer' },
   '50kg': { label: 'About 50 kg', dims: [0.55, 0.67, 0.86], mass: 50, massLimit: 60, area: [0.2, 1, 5], battery: [100, 400, 1500], source: 'BlackSky Global-1 to 4: 55 × 67 × 86 cm (FCC filing SAT-MOD-20190314-00015), 56 kg (eoPortal)' },
   '100kg': { label: 'About 100 kg', dims: [0.6, 0.6, 0.95], mass: 100, massLimit: 120, area: [0.5, 2, 12], battery: [200, 1000, 3000], source: 'SkySat-C: 60 × 60 × 95 cm, 110 to 120 kg (ESA Earth Online, eoPortal)' },
   '200kg': { label: 'About 200 kg', dims: [0.61, 0.71, 0.965], mass: 180, massLimit: 200, area: [0.5, 3, 16], battery: [300, 1500, 5000], source: 'ESPA secondary-payload envelope: 24 × 28 × 38 in, 181 kg' },
@@ -45,6 +45,10 @@ export const RADIOS: Record<Band, RadioPreset> = {
   s_band: { label: 'S-band', kbps: 4000, power: 13, beam_deg: 80, source: 'ISISPACE S-band transmitter: up to 4.3 Mbit/s, 13 W. One patch antenna' },
   x_band: { label: 'X-band', kbps: 100000, power: 12, beam_deg: 20, source: 'Syrlinks EWC27: up to 140 Mbit/s, 12 W. A small patch array or dish' },
 }
+
+/** Faster than this is unusual for a small satellite's radio in that band, kbit/s. The fix finder in insight.py stops at the same speeds. */
+export const FAST_KBPS: Record<Band, number> = { uhf: 100, s_band: 20000, x_band: 1e6 }
+export const LIGHT_RATIO = 0.25  // under a quarter of the usual launch limit is lighter than anything flown at that size
 
 export const ORBITS = {
   same_time: { label: 'Same time each day', eng: 'sun-synchronous', inclination: null },

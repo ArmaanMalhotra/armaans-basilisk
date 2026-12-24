@@ -7,15 +7,15 @@ export function Label({ children, eng, tip, htmlFor }: { children: ReactNode; en
   return (
     <span className="label">
       <label htmlFor={htmlFor}>{children}</label>
-      {tip && <span className="tip" tabIndex={0} role="note" aria-describedby={id}><i aria-hidden>i</i><span id={id} role="tooltip">{eng && <b>{eng}</b>}{tip}</span></span>}
+      {tip && <span className="tip" tabIndex={0} role="note" aria-describedby={id}><i aria-hidden>i</i><span id={id} role="tooltip">{tip}{eng && <b> {eng}</b>}</span></span>}
     </span>
   )
 }
 
 const STEPS = 1000
-export interface QuantityProps { label: string; eng?: string; tip?: string; unit?: string; value: number; min: number; max: number; log?: boolean; step?: number; onChange: (v: number) => void; note?: ReactNode; show?: (v: number) => string }
+export interface QuantityProps { label: string; eng?: string; tip?: string; unit?: string; value: number; min: number; max: number; log?: boolean; step?: number; onChange: (v: number) => void; note?: ReactNode; show?: (v: number) => string; parse?: (t: string) => number }
 /** Slider with a number box. The slider covers the usual range; the box takes any number the design allows. */
-export function Quantity({ label, eng, tip, unit, value, min, max, log, step, onChange, note, show }: QuantityProps) {
+export function Quantity({ label, eng, tip, unit, value, min, max, log, step, onChange, note, show, parse }: QuantityProps) {
   const id = useId(), [text, setText] = useState<string | null>(null), zero = log && min <= 0, lo = zero ? max / 1e5 : min
   const at = (v: number) => (log ? (v <= 0 ? 0 : Math.log(Math.max(v, lo) / lo) / Math.log(max / lo)) : (v - min) / (max - min)) * STEPS
   const from = (p: number) => {
@@ -24,8 +24,8 @@ export function Quantity({ label, eng, tip, unit, value, min, max, log, step, on
     return step ? Math.round(v / step) * step : Number(v.toPrecision(log ? 2 : 3))
   }
   const tidy = (v: number) => Number(v.toPrecision(10))
-  const shown = text ?? String(Number(value.toPrecision(5)))
-  const commit = (t: string) => { setText(t); const v = Number(t.replace(',', '.')); if (t.trim() && Number.isFinite(v) && v >= 0) onChange(v) }
+  const shown = text ?? (parse && show ? show(value) : String(Number(value.toPrecision(5))))
+  const commit = (t: string) => { setText(t); const v = parse ? parse(t) : Number(t.replace(',', '.')); if (t.trim() && Number.isFinite(v) && v >= 0) onChange(v) }
   const pos = Math.max(0, Math.min(STEPS, at(value)))
   return (
     <div className="field quantity">
@@ -51,7 +51,7 @@ export function Choice<T>({ label, eng, tip, value, options, onChange, eq = Obje
       <div className={compact ? 'options compact' : 'options'} role="radiogroup" aria-label={label} ref={ref} style={{ '--n': options.length === 8 ? 4 : options.length } as React.CSSProperties}
         onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); move(1) } if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); move(-1) } }}>
         {options.map((o, i) => (
-          <button key={name + i} type="button" role="radio" aria-checked={i === k} tabIndex={i === Math.max(0, k) ? 0 : -1} onClick={() => onChange(o.value)}>{o.icon}<span>{o.label}</span></button>
+          <button key={name + i} type="button" role="radio" aria-checked={i === k} tabIndex={i === Math.max(0, k) ? 0 : -1} onClick={() => { if (i !== k) onChange(o.value) }}>{o.icon}<span>{o.label}</span></button>
         ))}
       </div>
     </div>

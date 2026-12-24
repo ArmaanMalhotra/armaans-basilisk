@@ -11,8 +11,8 @@ const WGS_A = 6378137, WGS_E2 = 6.69437999014e-3, OMEGA_SUN = 2 * Math.PI / (365
 export type Tone = 'good' | 'tight' | 'bad'
 export interface Estimate {
   madeW: number; usedW: number; lostW: number; wantedW: number; marginW: number
-  shadowMin: number; shadowLastsH: number | null; dip: number; minSoc: number
-  collectedMB: number; canSendMB: number; storageFull: boolean; hasData: boolean
+  shadowMin: number; shadowYearMin: number; shadowUse: number; shadowLastsH: number | null; dip: number; minSoc: number
+  collectedMB: number; canSendMB: number; lostMB: number; onlyHealth: boolean; storageFull: boolean; hasData: boolean
   massKg: number; massLimitKg: number | null
   hours: number
   tones: { power: Tone; battery: Tone; data: Tone | null; mass: Tone | null }
@@ -126,6 +126,18 @@ function rotateMrp(q: Vec3, v: Vec3): Vec3 {
   return [0, 1, 2].map((i) => v[i] + (8 * b[i] - 4 * (1 - s2) * a[i]) / k) as Vec3
 }
 
+/** The longest time in shadow on any orbit in the coming year, minutes. The season turns the orbit against the Sun. */
+function yearShadow(el: Elements): number {
+  const n = Math.sqrt(MU / el.a ** 3), p = el.a * (1 - el.e ** 2), dRaan = -1.5 * J2 * (RE / p) ** 2 * n * Math.cos(el.i), R = el.a * (1 + el.e)
+  let worst = 0
+  for (let day = 0; day < 366; day += 3) {
+    const W = el.raan + dRaan * day * 86400, h: Vec3 = [Math.sin(el.i) * Math.sin(W), -Math.sin(el.i) * Math.cos(W), Math.cos(el.i)]
+    const sinB = dot(h, sun(el.jd0 + day).dir), cosB = Math.sqrt(1 - sinB * sinB), c = Math.sqrt(Math.max(0, 1 - (RE / R) ** 2)) / Math.max(1e-9, cosB)
+    if (c < 1) worst = Math.max(worst, Math.acos(c) / n * 2 / 60)
+  }
+  return worst
+}
+
 const RESTART = 0.05
 export function estimate(s: Scenario, stepS = 30): Estimate {
   const el = elements(s), at = propagator(el), sp = s.spacecraft, c = sp.comms, a = sp.attitude, ls = sp.power_losses ?? { array_to_bus: 1, battery_charge: 1, battery_discharge: 1 }
@@ -207,7 +219,7 @@ export function estimate(s: Scenario, stepS = 30): Estimate {
 
   // ---- 2. switches, battery and data
   const cap = sp.battery.capacity_Wh * 3600
-  let E = cap * sp.battery.initial_soc, dead = false, store = c.initial_storage_MB * 8000, made = 0, room = 0, filled = false, since = -1
+  let E = cap * sp.battery.initial_soc, dead = false, store = c.initial_storage_MB * 8000, made = 0, room = 0, filled = false, since = -1, spilt = 0
   let gen = 0, use = 0, lost = 0, want = 0, peak = 0, dip = 0, low = 1, shadowJ = 0, shadowS = 0
   const shed = sp.loads.map(() => false), whole = Math.floor(hours * 3600 / T) * T || hours * 3600
   let counted = 0
@@ -229,7 +241,7 @@ export function estimate(s: Scenario, stepS = 30): Estimate {
       room += R * dt; made += kbps * dt; store += kbps * dt
       if (R > 0 && soc >= c.min_soc && store > 0) { store -= Math.min(store, R * dt); W += c.transmitter_power_W }
       const capKb = c.storage_capacity_MB * 8000
-      if (store > capKb) { store = capKb; filled = true }
+      if (store > capKb) { spilt += store - capKb; store = capKb; filled = true }
     }
     const G = lit[j] ? watts[j] : 0, net = ls.array_to_bus * G - W, stored = net > 0 ? net * ls.battery_charge : net / ls.battery_discharge
     if (!lit[j]) { shadowJ += (W + unserved) / ls.battery_discharge * dt; shadowS += dt }
@@ -246,10 +258,11 @@ export function estimate(s: Scenario, stepS = 30): Estimate {
   const days = hours / 24, madeW = gen / counted, usedW = use / counted, wantedW = want / counted, lostW = lost / counted, marginW = madeW - wantedW - lostW
   const collectedMB = made / 8000 / days, canSendMB = room / 8000 / days, hasData = c.enabled && made > 0
   const shadowLastsH = shadowS > 0 && shadowJ > 0 ? cap / (shadowJ / shadowS) / 3600 : null
+  const yearMin = yearShadow(el), shadowW = shadowS > 0 ? shadowJ / shadowS : wantedW / ls.battery_discharge
   const massLimitKg = sp.form_factor === 'custom' ? null : BODIES[sp.form_factor].massLimit
   const inW = madeW - lostW
   return {
-    madeW, usedW, lostW, wantedW, marginW, shadowMin: longest / 60, shadowLastsH, dip, minSoc: low, collectedMB, canSendMB, storageFull: filled, hasData, massKg: sp.mass_kg, massLimitKg, hours,
+    madeW, usedW, lostW, wantedW, marginW, shadowMin: longest / 60, shadowYearMin: Math.max(yearMin, longest / 60), shadowUse: shadowW * yearMin * 60 / cap, shadowLastsH: shadowLastsH ?? (shadowW > 0 ? cap / shadowW / 3600 : null), dip, minSoc: low, collectedMB, canSendMB, lostMB: spilt / 8000 / days, onlyHealth: !sp.loads.some((l) => l.data_rate_kbps > 0), storageFull: filled, hasData, massKg: sp.mass_kg, massLimitKg, hours,
     tones: {
       power: inW >= wantedW * MARGINS.power ? 'good' : inW >= wantedW ? 'tight' : 'bad',
       battery: low < sp.battery.min_soc_alarm || dip > MARGINS.dipTight ? 'bad' : dip > MARGINS.dipGood ? 'tight' : 'good',

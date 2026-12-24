@@ -32,7 +32,7 @@ export function BuildPage({ design, onChange, onView, busy, changed, onReset }: 
       <div className="stage">
         <SatelliteView design={design} focus={active} turnTo={sticky} onPick={pick} onHover={setFromScene} />
         <div className="under">
-          <Readouts design={design} />
+          <Readouts design={design} onGo={pick} />
           <div className="go">
             {issues.map((i) => <p key={i.text} className="issue">{i.text}</p>)}
             <button type="button" className="main" disabled={issues.length > 0 || !!busy} onClick={onView}>{busy ?? 'View this satellite'}</button>

@@ -4,6 +4,7 @@ import { BODIES } from '../../src/model/defaults'
 import { bodyAreaLimit, problems, readSimple, writeSimple, type SimpleKey } from '../../src/model/simple'
 import { sameDesign, clone, upgradeScenario } from '../../src/model/scenario'
 import { getPath } from '../../src/model/scenario'
+import decayRef from '../fixtures/decay_reference.json'
 import settings from '../../src/model/settings.json'
 import results from '../fixtures/demo_results.json'
 import { demo, demos, olds, rawDemos, rawOld } from './helpers'
@@ -99,5 +100,16 @@ describe('defaults', () => {
     const got = getPath(upgradeScenario(bare), path)
     if (got === undefined || ['orbit.type', 'simulation.start_utc', 'spacecraft.mass_kg', 'spacecraft.inertia_kg_m2', 'spacecraft.battery.capacity_Wh', 'spacecraft.name'].includes(path)) return
     expect(got).toEqual(e.default)
+  })
+})
+
+import { hoursToFall } from '../../src/model/decay'
+describe('time to fall', () => {
+  // armaans_basilisk.lifetime.decay at level "moderate", years; written by tests/tools/decay_reference.py
+  it.each(decayRef as { altitude_km: number; mass_kg: number; area_m2: number; years: number }[])('$altitude_km km', (r) => {
+    const s = clone(demo(1))
+    s.orbit = { type: 'sun_synchronous', altitude_km: r.altitude_km, ltan_hours: 10.5, true_anomaly_deg: 0 }
+    s.spacecraft.mass_kg = r.mass_kg; s.environment.drag_area_m2 = r.area_m2
+    expect(Math.abs(hoursToFall(s)! / 8766 / r.years - 1)).toBeLessThan(0.05)
   })
 })

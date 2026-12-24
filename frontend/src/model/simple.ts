@@ -87,6 +87,9 @@ function readFaces(s: Scenario): { faces: Faces; custom: boolean } {
   return { faces, custom: !ok }
 }
 
+/** Above this the Earth's bulge is too weak to turn the orbit once a year. */
+const SUN_SYNC_TOP_KM = 5900
+
 const steady = (s: Scenario) => s.spacecraft.loads.filter((l) => !isPayload(l) && l.when === 'always')
 /** Power users that Simple does not list, so it can say they exist. */
 export const otherLoads = (s: Scenario) => s.spacecraft.loads.filter((l) => !isPayload(l) && l.when !== 'always')
@@ -133,17 +136,14 @@ const WRITE: { [K in SimpleKey]: (d: Scenario, v: SimpleValues[K]) => void } = {
   ltan: (d, v) => { if (d.orbit.type === 'sun_synchronous') d.orbit.ltan_hours = v },
   inclination: (d, v) => { if (d.orbit.type === 'keplerian') d.orbit.inclination_deg = v },
   size: (d, v) => {
-    const sp = d.spacecraft, { layout, custom } = readLayout(d), area = totalArea(d), eff = sp.solar_panels[0]?.efficiency ?? CELLS.high.efficiency
+    const sp = d.spacecraft, { layout, custom } = readLayout(d), eff = sp.solar_panels[0]?.efficiency ?? CELLS.high.efficiency
     sp.form_factor = v
     if (v === 'custom') return
     const b = BODIES[v]
     sp.dimensions_m = null
     sp.mass_kg = b.mass
-    if (!custom) {
-      const [lo, typical, hi] = b.area, limit = layout === 'body' ? bodyAreaLimit(d) : hi
-      sp.solar_panels = makePanels(d, layout, Math.min(limit, area >= lo && area <= hi ? area : typical), eff)
-    }
-    if (sp.battery.capacity_Wh < b.battery[0] || sp.battery.capacity_Wh > b.battery[2]) sp.battery.capacity_Wh = b.battery[1]
+    if (!custom) sp.solar_panels = makePanels(d, layout, layout === 'body' ? Math.min(bodyAreaLimit(d), b.area[1]) : b.area[1], eff)
+    sp.battery.capacity_Wh = b.battery[1]
   },
   mass: (d, v) => { d.spacecraft.mass_kg = v },
   layout: (d, v) => {
@@ -228,6 +228,9 @@ export function writeSimple<K extends SimpleKey>(s: Scenario, key: K, value: Sim
 export function problems(s: Scenario): { group: string; text: string }[] {
   const out: { group: string; text: string }[] = [], p = s.spacecraft.loads
   if (p.some((l) => l.when === 'target_access') && !s.targets.length) out.push({ group: 'places', text: 'Something runs over targets, but there are none. Add a target.' })
+  const o = s.orbit, h = o.type === 'sun_synchronous' || o.type === 'keplerian' ? o.altitude_km : null
+  if (o.type === 'sun_synchronous' && o.altitude_km >= SUN_SYNC_TOP_KM) out.push({ group: 'orbit', text: `An orbit that passes over at the same time each day cannot be higher than about ${SUN_SYNC_TOP_KM.toLocaleString('en-US')} km. Choose a lower altitude or another type.` })
+  if (h !== null && h <= 150) out.push({ group: 'orbit', text: 'Below 150 km the air is too thick to stay in orbit. Choose a higher altitude.' })
   const dup = (names: string[]) => names.find((n, i) => names.indexOf(n) !== i)
   const d1 = dup(p.map((l) => l.name)), d2 = dup([...s.ground_stations, ...s.targets].map((g) => g.name)), d3 = dup(s.spacecraft.solar_panels.map((x) => x.name))
   if (d1) out.push({ group: 'power', text: `Two power users are called "${d1}". Rename one.` })

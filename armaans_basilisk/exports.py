@@ -9,6 +9,7 @@ from datetime import timedelta
 import numpy as np
 
 from .engine import RunResult
+from .geodesy import OMEGA_EARTH, eme2000_to_ecef_matrix
 
 SCALAR_ORDER = ["soc", "battery_Wh", "generated_W", "consumed_W", "losses_W", "net_power_W", "wheels_W", "illumination",
                 "altitude_km", "beta_angle_deg", "pointing_axis_sun_angle_deg", "pointing_axis_nadir_angle_deg",
@@ -76,28 +77,96 @@ def plot_payload(r: RunResult, max_points: int = 3000) -> dict:
     return out
 
 
-def viz_payload(r: RunResult, max_points: int = 4000) -> dict:
-    """Data for the Cesium viewer: ECEF positions (m) and body->ECEF quaternions at decimated times."""
-    idx = decimate_idx(len(r.t), max_points)
-    pos = r.series["r_ecef_m"][idx]
-    q = r.series["q_body_to_ecef_xyzw"][idx]
-    att = r.scenario["spacecraft"]["attitude"]
+def _spans(t: np.ndarray, on: np.ndarray) -> list:
+    """[[start, end], ...] in seconds. A sample holds until the next one."""
+    e = np.flatnonzero(np.diff(np.concatenate([[0], np.asarray(on, int), [0]])))
+    end = np.append(t, t[-1])
+    return [[round(float(t[a]), 1), round(float(end[z]), 1)] for a, z in zip(e[::2], e[1::2])]
+
+
+def _grid(r: RunResult, coarse_s: float, fine_s: float) -> np.ndarray:
+    """Samples to keep: far apart in quiet times, close together in contacts, and both sides of every switch."""
+    t, S = r.t, r.series
+    keep = np.zeros(len(t), bool)
+    keep[[0, -1]] = True
+    keep[np.unique(np.searchsorted(t, np.arange(t[0], t[-1], coarse_s)).clip(0, len(t) - 1))] = True
+    fine = np.zeros(len(t), bool)
+    fine[np.unique(np.searchsorted(t, np.arange(t[0], t[-1], fine_s)).clip(0, len(t) - 1))] = True
+    for p in r.passes:
+        keep |= fine & (t >= p["aos_s"] - fine_s) & (t <= p["los_s"] + fine_s)
+    if "plan_activity" in S:
+        busy = (S["plan_activity"] > 0) | (S["plan_turning"] > 0.5)
+        keep |= fine & busy
+    for k in ["illumination", "tx_on", "tx_station", "consumed_W", "battery_dead"]:
+        if k in S:
+            v = np.asarray(S[k], float)
+            jump = np.flatnonzero(np.abs(np.diff(v)) > 0.02 * max(1e-9, float(np.ptp(v))))
+            if len(jump) < len(t) / 4:
+                keep[jump] = keep[jump + 1] = True
+    keep[int(np.argmin(S["soc"]))] = True
+    for k in ("settled_min_soc_s", "deepest_dip_s"):
+        if r.summary.get(k) is not None:
+            keep[int(np.argmin(np.abs(t - r.summary[k])))] = True
+    return np.flatnonzero(keep)
+
+
+def viz_payload(r: RunResult, coarse_s: float = 60.0, fine_s: float = 20.0) -> dict:
+    """What the globe and the main graphs need, small enough for a web page. Positions are Earth-fixed, in km.
+
+    `t` is the time grid for everything except attitude, which has its own (`tq`): close together only while turning."""
+    S, t, sp = r.series, r.t, r.scenario["spacecraft"]
+    idx = _grid(r, coarse_s, fine_s)
+    turn_deg = 20.0 if sp["attitude"]["mode"] == "tumbling" else 8.0  # a steady tumble is easy to fill in between samples, a slew is not
+    # attitude: a new sample whenever it has turned far enough, and at least every coarse step
+    q = S["q_body_to_ecef_xyzw"]
+    step = 2 * np.degrees(np.arccos(np.clip(np.abs(np.sum(q[1:] * q[:-1], axis=1)), 0, 1)))
+    turned, last, qi = 0.0, 0.0, [0]
+    for k, a in enumerate(step, start=1):
+        turned += float(a)
+        if turned >= turn_deg or t[k] - last >= coarse_s:
+            qi.append(k)
+            turned, last = 0.0, t[k]
+    # both ends of every turn, so a turn does not begin early or end late
+    edges = np.flatnonzero(np.diff((step > 0.2 * np.median(np.diff(t))).astype(int)) != 0) + 1 if sp["attitude"]["mode"] != "tumbling" else []
+    qi = np.unique(np.concatenate([qi, edges, [len(t) - 1]]).astype(int))
+    panels, series, which = sp["solar_panels"], [], []
+    for p in panels:
+        y = [float(f"{v:.3g}") for v in S[f"panel:{p['name']}_W"][idx]]
+        if y not in series:
+            series.append(y)
+        which.append(series.index(y))
+    # direction to the Sun in axes that match Earth-fixed ones at t = 0 and do not turn after that
+    sun = []
+    for k in (0, len(t) - 1):
+        v, a = eme2000_to_ecef_matrix(r.start_utc + timedelta(seconds=float(t[k]))) @ S["sun_dir_eci"][k], OMEGA_EARTH * float(t[k])
+        sun.append([round(float(x), 5) for x in (math.cos(a) * v[0] - math.sin(a) * v[1], math.sin(a) * v[0] + math.cos(a) * v[1], v[2])])
+    sending = []
+    if "tx_on" in S:
+        # the rate really reached: once the storage is empty, only newly made data is left to send
+        sent = np.append(np.diff(np.asarray(S["data_downlinked_MB"], float)) * 8000 / np.diff(t), 0.0)
+        on, who = S["tx_on"] > 0.5, np.asarray(S["tx_station"], int)
+        change = np.abs(np.diff(sent)) > 0.2 * np.maximum(sent[1:], sent[:-1])
+        cut = np.flatnonzero((np.diff(np.where(on, who, -1)) != 0) | (on[1:] & on[:-1] & change)) + 1
+        for a, z in zip(np.concatenate([[0], cut]).astype(int), np.concatenate([cut, [len(t)]]).astype(int)):
+            if on[a] and who[a] >= 0:
+                end, kbps = float(t[min(z, len(t) - 1)]), float(np.mean(sent[a:z]))
+                if sending and sending[-1][2] == who[a] and sending[-1][1] == round(float(t[a]), 1) and abs(sending[-1][3] - kbps) <= 0.2 * max(kbps, sending[-1][3]):
+                    sending[-1][1] = round(end, 1)
+                elif kbps > 0:
+                    sending.append([round(float(t[a]), 1), round(end, 1), int(who[a]), float(f"{kbps:.3g}")])
+    dead = S["battery_dead"] > 0.5 if "battery_dead" in S else np.zeros(len(t), bool)
+    col = lambda k, nd: np.round(np.asarray(S[k], float)[idx], nd).tolist() if k in S else None  # noqa: E731
+    sig = lambda k: [float(f"{v:.4g}") for v in np.asarray(S[k], float)[idx]] if k in S else None  # noqa: E731
     return {
-        "start_utc": r.start_utc.isoformat().replace("+00:00", "Z"),
-        "t_s": r.t[idx].round(3).tolist(),
-        "ecef_m": np.round(pos, 1).tolist(),
-        "q_xyzw": np.round(q, 7).tolist(),
-        "illumination": np.round(r.series["illumination"][idx], 3).tolist(),
-        "soc": np.round(r.series["soc"][idx], 4).tolist(),
-        "stations": r.station_info,
-        "targets": r.scenario.get("targets", []),
-        "passes": r.passes,
-        "eclipses": r.eclipses,
-        "pointing_axis_body": att["pointing_axis_body"],
-        "panels": r.scenario["spacecraft"]["solar_panels"],
-        "form_factor": r.scenario["spacecraft"]["form_factor"],
-        "name": r.scenario["spacecraft"]["name"],
-        "period_s": r.summary["orbit_period_min"] * 60,
+        "start_utc": r.start_utc.isoformat().replace("+00:00", "Z"), "duration_s": float(t[-1]),
+        "period_s": r.summary["orbit_period_min"] * 60, "omega_earth": OMEGA_EARTH,
+        "t": np.round(t[idx], 2).tolist(), "r": np.round(S["r_ecef_m"][idx] / 1e3, 2).ravel().tolist(),
+        "tq": np.round(t[qi], 2).tolist(), "q": np.round(q[qi], 4).ravel().tolist(),
+        "sun": sun, "soc": col("soc", 4), "made_W": sig("generated_W"), "used_W": sig("consumed_W"), "lost_W": sig("losses_W"),
+        "panel_W": series, "panel_series": which, "storage_MB": sig("storage_MB"),
+        "generated_MB": sig("data_generated_MB"), "downlinked_MB": sig("data_downlinked_MB"), "lost_MB": sig("data_lost_MB"),
+        "dark": _spans(t, S["illumination"] < 0.5), "dead": _spans(t, dead),
+        "sending": sending, "loads": [_spans(t, S[f"load:{ld['name']}_W"] > 1e-9) if f"load:{ld['name']}_W" in S else [] for ld in sp["loads"]],
     }
 
 

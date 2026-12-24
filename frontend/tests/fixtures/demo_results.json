@@ -17,11 +17,11 @@
     "moon_gravity": true,
     "drag": true,
     "drag_coefficient": 2.2,
-    "drag_area_m2": 0.05
+    "drag_area_m2": 0.14
    },
    "orbit": {
     "type": "sun_synchronous",
-    "altitude_km": 550.0,
+    "altitude_km": 520.0,
     "ltan_hours": 10.5,
     "true_anomaly_deg": 0.0
    },
@@ -288,15 +288,15 @@
    }
   },
   "summary": {
-   "orbit_avg_generated_W": 30.807,
-   "orbit_avg_consumed_W": 9.746,
-   "orbit_avg_losses_W": 7.893,
+   "orbit_avg_generated_W": 30.847,
+   "orbit_avg_consumed_W": 9.664,
+   "orbit_avg_losses_W": 7.897,
    "orbit_avg_unserved_W": 0.0,
-   "orbit_avg_margin_W": 13.168,
-   "min_soc": 0.8706,
-   "max_eclipse_minutes": 34.48,
-   "data_generated_MB_per_day": 3760.8,
-   "downlink_capacity_MB_per_day": 2847.5,
+   "orbit_avg_margin_W": 13.286,
+   "min_soc": 0.8727,
+   "max_eclipse_minutes": 34.63,
+   "data_generated_MB_per_day": 3060.8,
+   "downlink_capacity_MB_per_day": 2773.75,
    "data_lost_MB": 0.0,
    "hours_without_power": 0.0
   }
@@ -319,11 +319,11 @@
     "moon_gravity": true,
     "drag": true,
     "drag_coefficient": 2.2,
-    "drag_area_m2": 0.05
+    "drag_area_m2": 0.064
    },
    "orbit": {
     "type": "sun_synchronous",
-    "altitude_km": 525.0,
+    "altitude_km": 500.0,
     "ltan_hours": 10.5,
     "true_anomaly_deg": 0.0
    },
@@ -476,7 +476,7 @@
      "lat_deg": 41.789,
      "lon_deg": -87.6,
      "alt_m": 180.0,
-     "min_elevation_deg": 15.0,
+     "min_elevation_deg": 10.0,
      "g_over_t_dBK": null
     },
     {
@@ -508,15 +508,15 @@
    }
   },
   "summary": {
-   "orbit_avg_generated_W": 14.496,
-   "orbit_avg_consumed_W": 5.781,
-   "orbit_avg_losses_W": 3.597,
+   "orbit_avg_generated_W": 14.425,
+   "orbit_avg_consumed_W": 5.814,
+   "orbit_avg_losses_W": 3.585,
    "orbit_avg_unserved_W": 0.0,
-   "orbit_avg_margin_W": 5.118,
+   "orbit_avg_margin_W": 5.026,
    "min_soc": 0.7,
-   "max_eclipse_minutes": 34.59,
+   "max_eclipse_minutes": 34.67,
    "data_generated_MB_per_day": 1.08,
-   "downlink_capacity_MB_per_day": 1.884,
+   "downlink_capacity_MB_per_day": 2.118,
    "data_lost_MB": 0.0,
    "hours_without_power": 0.0
   }
@@ -539,11 +539,11 @@
     "moon_gravity": true,
     "drag": true,
     "drag_coefficient": 2.2,
-    "drag_area_m2": 0.05
+    "drag_area_m2": 0.039
    },
    "orbit": {
     "type": "sun_synchronous",
-    "altitude_km": 525.0,
+    "altitude_km": 450.0,
     "ltan_hours": 10.5,
     "true_anomaly_deg": 0.0
    },
@@ -738,15 +738,15 @@
    }
   },
   "summary": {
-   "orbit_avg_generated_W": 7.769,
-   "orbit_avg_consumed_W": 2.66,
-   "orbit_avg_losses_W": 1.901,
+   "orbit_avg_generated_W": 7.652,
+   "orbit_avg_consumed_W": 2.621,
+   "orbit_avg_losses_W": 1.88,
    "orbit_avg_unserved_W": 0.0,
-   "orbit_avg_margin_W": 3.209,
+   "orbit_avg_margin_W": 3.151,
    "min_soc": 0.6,
-   "max_eclipse_minutes": 34.55,
+   "max_eclipse_minutes": 34.9,
    "data_generated_MB_per_day": 1.08,
-   "downlink_capacity_MB_per_day": 8.888,
+   "downlink_capacity_MB_per_day": 8.062,
    "data_lost_MB": 0.0,
    "hours_without_power": 0.0
   }
@@ -755,7 +755,7 @@
   "scenario": {
    "schema_version": "1.0.0",
    "name": "100 kg radar satellite",
-   "description": "Radar sees through cloud and at night, but it is hungry. The panels cannot keep up. Illustrative numbers.",
+   "description": "It wants to run its radar over the whole daylight side. The fixed panels cannot keep up. Illustrative numbers.",
    "simulation": {
     "start_utc": "2027-06-21T00:00:00Z",
     "duration_hours": 48.0,
@@ -769,11 +769,11 @@
     "moon_gravity": true,
     "drag": true,
     "drag_coefficient": 2.2,
-    "drag_area_m2": 0.05
+    "drag_area_m2": 3.6
    },
    "orbit": {
     "type": "sun_synchronous",
-    "altitude_km": 525.0,
+    "altitude_km": 570.0,
     "ltan_hours": 10.5,
     "true_anomaly_deg": 0.0
    },
@@ -864,7 +864,7 @@
     "loads": [
      {
       "name": "computer and radio receiver",
-      "power_W": 150.0,
+      "power_W": 120.0,
       "when": "always",
       "min_soc": 0.0,
       "data_rate_kbps": 0.0,
@@ -873,7 +873,7 @@
      },
      {
       "name": "radar",
-      "power_W": 900.0,
+      "power_W": 850.0,
       "when": "sunlight",
       "min_soc": 0.0,
       "data_rate_kbps": 50000.0,
@@ -956,17 +956,17 @@
    }
   },
   "summary": {
-   "orbit_avg_generated_W": 646.893,
-   "orbit_avg_consumed_W": 529.978,
-   "orbit_avg_losses_W": 140.859,
-   "orbit_avg_unserved_W": 199.947,
-   "orbit_avg_margin_W": -240.079,
+   "orbit_avg_generated_W": 646.627,
+   "orbit_avg_consumed_W": 524.598,
+   "orbit_avg_losses_W": 145.674,
+   "orbit_avg_unserved_W": 149.012,
+   "orbit_avg_margin_W": -182.209,
    "min_soc": 0.0,
-   "max_eclipse_minutes": 34.6,
-   "data_generated_MB_per_day": 265249.4,
-   "downlink_capacity_MB_per_day": 738750.0,
+   "max_eclipse_minutes": 34.39,
+   "data_generated_MB_per_day": 267554.306,
+   "downlink_capacity_MB_per_day": 806250.0,
    "data_lost_MB": 0.0,
-   "hours_without_power": 20.489
+   "hours_without_power": 9.975
   }
  },
  "5_flat_battery": {
@@ -987,11 +987,11 @@
     "moon_gravity": true,
     "drag": true,
     "drag_coefficient": 2.2,
-    "drag_area_m2": 0.05
+    "drag_area_m2": 0.039
    },
    "orbit": {
     "type": "sun_synchronous",
-    "altitude_km": 525.0,
+    "altitude_km": 475.0,
     "ltan_hours": 10.5,
     "true_anomaly_deg": 0.0
    },
@@ -1207,17 +1207,17 @@
    }
   },
   "summary": {
-   "orbit_avg_generated_W": 7.534,
-   "orbit_avg_consumed_W": 6.624,
-   "orbit_avg_losses_W": 1.629,
-   "orbit_avg_unserved_W": 2.551,
-   "orbit_avg_margin_W": -3.398,
+   "orbit_avg_generated_W": 7.455,
+   "orbit_avg_consumed_W": 6.559,
+   "orbit_avg_losses_W": 1.626,
+   "orbit_avg_unserved_W": 2.533,
+   "orbit_avg_margin_W": -3.386,
    "min_soc": 0.0,
-   "max_eclipse_minutes": 34.59,
-   "data_generated_MB_per_day": 45.529,
-   "downlink_capacity_MB_per_day": 1470.0,
+   "max_eclipse_minutes": 34.82,
+   "data_generated_MB_per_day": 45.472,
+   "downlink_capacity_MB_per_day": 1286.25,
    "data_lost_MB": 0.0,
-   "hours_without_power": 14.275
+   "hours_without_power": 14.317
   }
  }
 }

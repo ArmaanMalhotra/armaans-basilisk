@@ -162,6 +162,25 @@ def _run_job(scenario_json: dict) -> dict:
     return {"run_id": rid, "summary": r.summary}
 
 
+def _save_case(scenario_json: dict, case: str) -> dict:
+    """Runs in a worker process: a what-if case, simulated in full and stored like any run."""
+    from . import insight
+
+    got = _run_job(scenario_json)
+    sc = Scenario.model_validate(scenario_json)
+    return {"run_id": got["run_id"], "problem": insight.problem(sc, got["summary"], insight.lifetime(sc))}
+
+
+def _numbered(i: int, fn, args: tuple):
+    return i, fn(*args)
+
+
+def _run_all(fn, argsets: list[tuple], progress=None) -> list:
+    """Run fn over the shared pool and return the results in order."""
+    got = montecarlo.run_pool(executor(), _numbered, [(i, fn, a) for i, a in enumerate(argsets)], progress)
+    return [r for _, r in sorted(got, key=lambda x: x[0])]
+
+
 def _first_days_job(scenario_json: dict, options: dict) -> dict:
     from . import firstdays as f
 
@@ -616,9 +635,53 @@ def run_series(rid: str, max_points: int = 3000):
 
 
 @app.get("/api/runs/{rid}/viz")
-def run_viz(rid: str, max_points: int = 4000):
-    r = _load(rid)
-    return exports.viz_payload(r, max(200, min(max_points, 20000)))
+def run_viz(rid: str):
+    return exports.viz_payload(_load(rid))
+
+
+_study: dict = {"run": None, "stage": None, "done": 0, "total": 0, "error": None}  # one at a time: the design on screen
+
+
+@app.post("/api/runs/{rid}/study")
+def start_study(rid: str, runs: int | None = None):
+    """Work out the verdict, a tested fix, what-if cases and random runs for a finished run, in the background."""
+    from . import insight
+
+    m = get_run(rid)
+    old = storage.load_study(rid)
+    if (old and old.get("done")) or (_study["run"] == rid and not _study["error"]):
+        return {"ok": True}
+    _study.update(run=rid, stage="fix", done=0, total=1, error=None)
+    sc = Scenario.model_validate(m["scenario"])
+
+    def step(stage, i, n):
+        if _study["run"] != rid:  # another design is on screen now
+            raise montecarlo.Cancelled
+        _study.update(stage=stage, done=i, total=n)
+
+    def work():
+        try:
+            insight.study(sc, m["summary"], _run_all, _save_case, runs, lambda out: storage.save_study(rid, out), step)
+            if _study["run"] == rid:
+                _study.update(run=None, stage=None)
+        except montecarlo.Cancelled:
+            pass
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            if _study["run"] == rid:
+                _study.update(error=_message(e))
+
+    threading.Thread(target=work, daemon=True).start()
+    return {"ok": True}
+
+
+@app.get("/api/runs/{rid}/study")
+def get_study(rid: str):
+    get_run(rid)
+    out = storage.load_study(rid) or {"done": False}
+    if _study["run"] == rid:
+        out["progress"] = {k: _study[k] for k in ("stage", "done", "total", "error")}
+    return out
 
 
 EXPORTS = {

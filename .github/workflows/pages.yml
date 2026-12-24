@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [core, missions, robustness, satsheet, review_and_plan, planners, lite, registry, demos]
+        part: [core, missions, robustness, satsheet, review_and_plan, planners, lite, registry, demos, insight]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

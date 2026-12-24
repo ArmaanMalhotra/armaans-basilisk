@@ -40,6 +40,7 @@ export function studio(r: THREE.WebGLRenderer): THREE.Texture {
   return t
 }
 const FOV = 32
+const reach = (w: Shape['wings'][number]) => Math.hypot(...w.root.map((r, i) => r + w.dir[i] * w.length))
 
 export class BuildScene {
   readonly model = new SatelliteModel()
@@ -116,9 +117,9 @@ export class BuildScene {
     const sh = shape(s), key = sh.dims.join(), a = s.spacecraft.attitude
     this.model.update(sh)
     // keep the view still while a wing grows, and step back only when it would not fit
-    if (key !== this.bodyKey) this.frame = sh.radius / 1.02
-    else if (sh.radius > this.frame * 1.28) this.frame = sh.radius / 1.2
-    else if (sh.radius < this.frame * 0.5) this.frame = sh.radius / 1.02
+    if (key !== this.bodyKey) this.frame = sh.radius / 0.78
+    else if (sh.radius > this.frame * 0.95) this.frame = sh.radius / 0.9
+    else if (sh.radius < this.frame * 0.45) this.frame = sh.radius / 0.78
     if (!this.bodyKey) this.frameNow = this.frame
     this.bodyKey = key
     this.want.copy(pose(a, sh))
@@ -141,7 +142,7 @@ export class BuildScene {
 
   /** A measuring line along the longest side of the satellite, with its real length. */
   private measure(s: Shape) {
-    const off = s.radius * 0.09, wing = s.wings[0], mid = (v: Vec3) => V(v)
+    const off = s.radius * 0.09, wing = [...s.wings].sort((p, q) => reach(q) - reach(p))[0], mid = (v: Vec3) => V(v)
     let a: THREE.Vector3, b: THREE.Vector3, out: THREE.Vector3
     if (wing) {  // along the wingspan, just beyond their edge
       const row = s.wings.filter((w) => Math.abs(w.dir[0] * wing.dir[0] + w.dir[1] * wing.dir[1] + w.dir[2] * wing.dir[2]) > 0.5), tip = (w: typeof wing) => mid(w.root).addScaledVector(V(w.dir), w.length)
@@ -185,7 +186,7 @@ export class BuildScene {
     this.arrows += (0.55 + 0.45 * this.showArrows - this.arrows) * ease
     this.model.tick(dt)
     // distance: the frame radius fills the shorter side of the window
-    const fit = (R: number) => R / Math.sin(FOV / 2 * Math.PI / 180) / Math.min(1, this.cam.aspect)
+    const fit = (R: number) => 1.02 * R / Math.sin(FOV / 2 * Math.PI / 180) / Math.min(1, this.cam.aspect)
     const before = this.frameNow || this.frame
     this.frameNow += (this.frame - this.frameNow) * ease
     const dist = this.cam.position.length(), ratio = this.ctl.minDistance ? dist / fit(before) : 1
@@ -204,12 +205,12 @@ export class BuildScene {
     }
     this.ctl.update(dt)
     const R = this.frameNow
-    for (const [g, dir, at, l] of [[this.sun, V(SUN), 0.78, 0.26], [this.earth, V(EARTH), 0.62, 0.24]] as const) {
+    for (const [g, dir, at, l] of [[this.sun, V(SUN), 0.86, 0.22], [this.earth, V(EARTH), 0.76, 0.14]] as const) {
       g.position.copy(dir).multiplyScalar(R * at); g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); g.scale.setScalar(R * l)
       g.children.forEach((c) => { ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = this.arrows })
     }
     this.r.render(this.scene, this.cam)
-    this.label(this.labels.sun, V(SUN).multiplyScalar(R * 1.1)); this.label(this.labels.earth, V(EARTH).multiplyScalar(R * 0.92))
+    this.label(this.labels.sun, V(SUN).multiplyScalar(R * 1.15)); this.label(this.labels.earth, V(EARTH).multiplyScalar(R * 0.96))
     this.label(this.labels.size, this.body.localToWorld((this.span.userData.mid as THREE.Vector3 ?? new THREE.Vector3()).clone()))
   }
   private label(e: HTMLElement, p: THREE.Vector3, dy = 0) {

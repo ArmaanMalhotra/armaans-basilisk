@@ -1,0 +1,32 @@
+[
+ {
+  "altitude_km": 200,
+  "mass_kg": 10,
+  "area_m2": 0.14,
+  "years": 0.002168
+ },
+ {
+  "altitude_km": 300,
+  "mass_kg": 4,
+  "area_m2": 0.04,
+  "years": 0.056783
+ },
+ {
+  "altitude_km": 400,
+  "mass_kg": 10,
+  "area_m2": 0.14,
+  "years": 0.328901
+ },
+ {
+  "altitude_km": 450,
+  "mass_kg": 100,
+  "area_m2": 3.6,
+  "years": 0.317075
+ },
+ {
+  "altitude_km": 500,
+  "mass_kg": 4,
+  "area_m2": 0.064,
+  "years": 1.668356
+ }
+]

@@ -1,0 +1,205 @@
+"""The verdict, the tested fix, and the flight data behind the View page."""
+import copy
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+import yaml
+
+from armaans_basilisk import exports, insight
+from armaans_basilisk.engine import battery_depth, run_scenario
+from armaans_basilisk.geodesy import geodetic_to_ecef
+from armaans_basilisk.schema import Scenario
+
+DEMOS = sorted((Path(__file__).resolve().parents[1] / "armaans_basilisk/demos").glob("*.yaml"))
+
+
+def demo(n, hours=None, step=None):
+    d = yaml.safe_load(DEMOS[n - 1].read_text())
+    if hours:
+        d["simulation"]["duration_hours"] = hours
+    if step:
+        d["simulation"]["step_s"] = step
+    return Scenario.model_validate(d)
+
+
+def inline(fn, args, progress=None):
+    return [fn(*a) for a in args]
+
+
+# a healthy flight; each case below breaks one thing, or several at once
+FINE = {"min_soc": 0.8, "settled_min_soc": 0.85, "deepest_dip": 0.15, "battery_alarm": False, "hours_without_power": 0.0, "orbit_avg_margin_W": 4.0,
+        "orbit_avg_generated_W": 14.0, "orbit_avg_consumed_W": 8.0, "orbit_avg_unserved_W": 0.0, "orbit_avg_losses_W": 2.0, "final_soc": 0.95,
+        "data_generated_MB_per_day": 100.0, "downlink_capacity_MB_per_day": 200.0, "data_lost_MB": 0.0, "data_backlog_growing": False,
+        "longest_gap_hours": 6.0, "usable_contact_minutes": 120.0, "duration_hours": 48.0, "eclipse_fraction": 0.35,
+        "per_load": {"camera": {"on_fraction": 0.1}}}
+LIFE = {"years": {"average": 5.0}, "capped": {"average": False}, "mission_years": 1.0}
+BREAK = {
+    "flat": {"hours_without_power": 3.0, "min_soc": 0.0, "battery_alarm": True, "orbit_avg_margin_W": -2.0},
+    "low": {"min_soc": 0.1, "battery_alarm": True},
+    "draining": {"orbit_avg_margin_W": -1.0},
+    "loses_data": {"data_lost_MB": 50.0},
+    "backlog": {"data_generated_MB_per_day": 300.0},
+    "no_contact": {"usable_contact_minutes": 0.0},
+    "long_gap": {"longest_gap_hours": 30.0},
+}
+
+
+@pytest.mark.parametrize("what", BREAK)
+def test_each_problem_is_recognised(what):
+    assert insight.problem(demo(1), {**FINE, **BREAK[what]}, LIFE)["id"] == what
+
+
+def test_the_worst_problem_wins():
+    """With several things wrong at once, the verdict is always the one highest in RANK."""
+    ids = list(BREAK)
+    for i, a in enumerate(ids):
+        for b in ids[i + 1:]:
+            assert insight.problem(demo(1), {**FINE, **BREAK[b], **BREAK[a]}, LIFE)["id"] == a, (a, b)
+
+
+def test_problems_of_the_orbit_come_after_problems_in_flight():
+    short, long = {**LIFE, "years": {"average": 0.4}}, {**LIFE, "years": {"average": 20.0}}
+    assert insight.problem(demo(1), FINE, short)["id"] == "falls_early"
+    assert insight.problem(demo(1), FINE, long)["id"] == "stays_long"
+    assert insight.problem(demo(1), {**FINE, **BREAK["long_gap"]}, short)["id"] == "long_gap"
+
+
+def test_nothing_wrong_reports_the_tightest_margin():
+    p = insight.problem(demo(1), FINE, LIFE)
+    assert p["id"] == "ok" and p["tightest"] == "power" and p["spare"] == pytest.approx(0.5)
+    p = insight.problem(demo(1), {**FINE, "downlink_capacity_MB_per_day": 110.0}, LIFE)
+    assert p["tightest"] == "data" and p["spare"] == pytest.approx(0.1)
+
+
+def test_a_payload_that_never_runs_is_reported():
+    sc = demo(1)
+    name = next(ld.name for ld in sc.spacecraft.loads if ld.payload_type)
+    p = insight.problem(sc, {**FINE, "per_load": {name: {"on_fraction": 0.0}}}, LIFE)
+    assert p["id"] == "idle" and p["payload"] == name
+
+
+def test_a_fix_with_too_little_to_spare_does_not_count():
+    sc = demo(1)
+    assert not insight.cleared(sc, {**FINE, "downlink_capacity_MB_per_day": 105.0}, "backlog")
+    assert insight.cleared(sc, {**FINE, "downlink_capacity_MB_per_day": 111.0}, "backlog")
+    assert not insight.cleared(sc, {**FINE, "orbit_avg_margin_W": 0.1}, "flat")
+    assert not insight.cleared(sc, {**FINE, **BREAK["flat"]}, "backlog"), "a fix must not cause something worse"
+
+
+@pytest.mark.parametrize("n,lever", [(4, "area"), (5, "wings"), (1, "speed")])
+def test_the_fix_really_fixes_it_and_is_the_smallest_tried(n, lever):
+    """Fly the fix again in full: the problem must be gone, and the next smaller value tried must not be enough."""
+    sc = demo(n, hours=24, step=30)
+    s = run_scenario(sc, light=True).summary
+    p = insight.problem(sc, s)
+    fix = insight.find_fix(sc, p, s, inline)
+    assert fix["lever"] == lever and fix["to"] > fix["from"]
+    flown = Scenario.model_validate(fix["scenario"])
+    assert insight.cleared(flown, run_scenario(flown).summary, p["id"])
+    lv = next(x for x in insight.levers(sc, p, s) if x["lever"] == lever)
+    i = lv["values"].index(fix["to"])
+    if i:
+        smaller = insight._with(sc, lambda d: lv["change"](d, lv["values"][i - 1]))
+        assert not insight.cleared(smaller, run_scenario(smaller, light=True).summary, p["id"])
+
+
+def test_battery_depth_is_not_just_the_starting_charge():
+    t = np.arange(0, 5.0)
+    d = battery_depth(t, np.array([0.5, 0.9, 1.0, 0.8, 1.0]))
+    assert (d["deepest_dip"], d["deepest_dip_s"]) == (0.2, 3.0)
+    assert (d["settled_min_soc"], d["settled_min_soc_s"]) == (0.8, 3.0)
+    d = battery_depth(t, np.array([0.9, 0.7, 0.5, 0.3, 0.1]))  # never fills: the later half counts
+    assert d["settled_min_soc"] == 0.1 and d["deepest_dip"] == 0.8
+
+
+@pytest.fixture(scope="module", params=[1, 3], ids=["imager", "tumbler"])
+def flown(request):
+    r = run_scenario(demo(request.param, hours=8))
+    return r, exports.viz_payload(r)
+
+
+def test_flight_data_follows_the_simulation(flown):
+    """The globe draws between samples; what it draws must stay within 1 km and 8 degrees of the full simulation."""
+    r, v = flown
+    t, pos, truth = np.array(v["t"]), np.array(v["r"]).reshape(-1, 3), r.series["r_ecef_m"] / 1e3
+    assert t[0] == 0 and t[-1] == pytest.approx(r.t[-1], abs=0.01) and np.all(np.diff(t) > 0)
+    mid = (t[1:] + t[:-1]) / 2
+    i = np.clip(np.searchsorted(t, mid) - 2, 0, len(t) - 4)
+    got = np.zeros((len(mid), 3))
+    for a in range(4):  # the same four-point interpolation as the page
+        w = np.ones(len(mid))
+        for b in range(4):
+            if b != a:
+                w *= (mid - t[i + b]) / (t[i + a] - t[i + b])
+        got += w[:, None] * pos[i + a]
+    want = np.stack([np.interp(mid, r.t, truth[:, k]) for k in range(3)], 1)
+    assert np.max(np.linalg.norm(got - want, axis=1)) < 1.0
+
+    tq, q = np.array(v["tq"]), np.array(v["q"]).reshape(-1, 4)
+    k = np.clip(np.searchsorted(tq, r.t, side="right") - 1, 0, len(tq) - 2)
+    f = ((r.t - tq[k]) / (tq[k + 1] - tq[k]))[:, None]
+    a, b = q[k], q[k + 1] * np.sign(np.sum(q[k] * q[k + 1], axis=1))[:, None]
+    m = a * (1 - f) + b * f
+    m /= np.linalg.norm(m, axis=1)[:, None]
+    off = 2 * np.degrees(np.arccos(np.clip(np.abs(np.sum(m * r.series["q_body_to_ecef_xyzw"], axis=1)), 0, 1)))
+    assert np.max(off) < 8
+
+
+def test_data_is_only_sent_while_the_station_sees_the_satellite(flown):
+    r, v = flown
+    assert v["sending"]
+    stations = r.scenario["ground_stations"]
+    for a, b, who, kbps in v["sending"]:
+        g = stations[who]
+        for t in np.linspace(a, b, 5):
+            pos = np.array([np.interp(t, r.t, r.series["r_ecef_m"][:, k]) for k in range(3)])
+            to = pos - geodetic_to_ecef(g["lat_deg"], g["lon_deg"], g["alt_m"])
+            la, lo = np.radians([g["lat_deg"], g["lon_deg"]])
+            el = np.degrees(np.arcsin(to @ [np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)] / np.linalg.norm(to)))
+            assert el > g["min_elevation_deg"] - 1.0
+        assert kbps > 0
+    total = sum((b - a) * kbps for a, b, _, kbps in v["sending"]) / 8000
+    assert total == pytest.approx(v["downlinked_MB"][-1], rel=0.05)
+
+
+def test_study_in_the_engine(tmp_path, monkeypatch):
+    """The whole path the View page uses: run, ask for the study, watch it fill in."""
+    monkeypatch.setenv("ARMAANS_BASILISK_HOME", str(tmp_path))
+    from fastapi.testclient import TestClient
+
+    from armaans_basilisk.server import app
+
+    with TestClient(app, base_url="http://127.0.0.1") as c:
+        _whole_path(c)
+
+
+def _whole_path(c):
+    d = demo(5, hours=24, step=30).model_dump(mode="json")
+    job = c.post("/api/runs", json=d).json()["job_id"]
+    rid = _wait(lambda: (lambda j: j["result_id"] if j["status"] == "done" else None)(c.get(f"/api/jobs/{job}").json()))
+    assert c.get(f"/api/runs/{rid}/study").json()["done"] is False
+    c.post(f"/api/runs/{rid}/study?runs=4")
+    got = _wait(lambda: (lambda x: x if x["done"] or x.get("progress", {}).get("error") else None)(c.get(f"/api/runs/{rid}/study").json()), 240)
+    assert got["done"], got["progress"]
+    assert got["problem"]["id"] == "flat" and got["fix"]["lever"] == "wings"
+    assert got["chance"]["runs"] == 4 and got["chance"]["worked"] == 0
+    assert [x["id"] for x in got["cases"]] == ["fix", "panel", "station"]
+    assert got["cases"][0]["problem"]["id"] not in ("flat", "low", "draining")
+    assert c.get(f"/api/runs/{got['cases'][1]['run_id']}/viz").json()["t"][-1] == 86400
+    assert got["stations"][0]["more_minutes_per_day"] >= got["stations"][-1]["more_minutes_per_day"]
+    assert got["review"]["cases"] == len(got["review"]["rows"]) > 5
+    again = copy.deepcopy(got)
+    c.post(f"/api/runs/{rid}/study")
+    assert c.get(f"/api/runs/{rid}/study").json() == again, "a finished study is kept, not redone"
+
+
+def _wait(get, seconds=60):
+    end = time.time() + seconds
+    while time.time() < end:
+        x = get()
+        if x:
+            return x
+        time.sleep(0.3)
+    raise AssertionError("took too long")
