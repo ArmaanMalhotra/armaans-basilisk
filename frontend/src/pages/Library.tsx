@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AppCtx } from '../App'
 import { go } from '../App'
-import { api } from '../api'
+import { isBrowser, api } from '../api'
 import { fmt, pct, utcShort } from '../util'
 import { Empty, ErrorBox } from '../ui'
 
@@ -55,7 +55,7 @@ export default function Library({ ctx }: { ctx: AppCtx }) {
 
       <div className="two-col">
         <div className="card">
-          <h3>Saved scenarios {ctx.mode === 'demo' && <span className="muted small">(stored in this browser)</span>}</h3>
+          <h3>Saved scenarios {(ctx.mode === 'demo' || isBrowser()) && <span className="muted small">(stored in this browser)</span>}</h3>
           {saved.length ? (
             <table className="data">
               <tbody>
@@ -81,7 +81,7 @@ export default function Library({ ctx }: { ctx: AppCtx }) {
                     <tr key={r.id}>
                       <td className="clickable" onClick={() => go(`/run/${r.id}`)}><b>{r.name}</b><div className="muted small">{r.run_utc ? utcShort(r.run_utc) : r.id} · {fmt(r.duration_hours, 0)} h</div></td>
                       <td className={r.battery_alarm ? 'bad-text' : ''}>{pct(r.min_soc)}</td><td>{r.passes}</td>
-                      <td>{ctx.mode === 'live' && <button className="icon" onClick={async () => { await api.deleteRun(r.id); load() }}>✕</button>}</td>
+                      <td>{api.canDelete(r.id) && <button className="icon" onClick={async () => { await api.deleteRun(r.id); load() }}>✕</button>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -101,7 +101,7 @@ export default function Library({ ctx }: { ctx: AppCtx }) {
                   <tr key={m.id}>
                     <td className="clickable" onClick={() => go(`/mc/${m.id}`)}><b>{m.name}</b><div className="muted small">{utcShort(m.created_utc)}</div></td>
                     <td>{m.runs}</td><td>{pct(m.failure_rate)} <span className="muted small">[{pct(m.ci95?.[0])}–{pct(m.ci95?.[1])}]</span></td>
-                    <td>{ctx.mode === 'live' && <button className="icon" onClick={async () => { await api.deleteMc(m.id); load() }}>✕</button>}</td>
+                    <td>{api.canDelete(m.id) && <button className="icon" onClick={async () => { await api.deleteMc(m.id); load() }}>✕</button>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -118,7 +118,7 @@ export default function Library({ ctx }: { ctx: AppCtx }) {
                   <tr key={m.id}>
                     <td className="clickable" onClick={() => go(`/sweep/${m.id}`)}><b>{m.name}</b><div className="muted small">{utcShort(m.created_utc)}</div></td>
                     <td className="small">{m.axes.join(' × ')}</td><td>{m.feasible}/{m.runs}</td>
-                    <td>{ctx.mode === 'live' && <button className="icon" onClick={async () => { await api.deleteSweep(m.id); load() }}>✕</button>}</td>
+                    <td>{api.canDelete(m.id) && <button className="icon" onClick={async () => { await api.deleteSweep(m.id); load() }}>✕</button>}</td>
                   </tr>
                 ))}
               </tbody>

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { AppCtx } from '../App'
 import { go } from '../App'
-import { api } from '../api'
+import { api, isBrowser } from '../api'
 import Plot from '../components/Plot'
 import type { ReviewCase, ReviewOptions, ReviewResult } from '../types'
-import { deepClone, fmt, pct, utcShort } from '../util'
+import { deepClone, downloadBlob, fmt, pct, utcShort } from '../util'
 import { Empty, ErrorBox, Field, Num, Stat } from '../ui'
 
 const DEFAULTS: ReviewOptions = {
@@ -18,7 +18,7 @@ export default function Review({ id, ctx }: { id?: string; ctx: AppCtx }) {
 
 function Setup({ ctx }: { ctx: AppCtx }) {
   const s = ctx.scenario!
-  const [o, setO] = useState<ReviewOptions>(DEFAULTS)
+  const [o, setO] = useState<ReviewOptions>(isBrowser() ? { ...DEFAULTS, case_hours: 24 } : DEFAULTS)
   const [past, setPast] = useState<any[]>([])
   useEffect(() => { api.reviews().then(setPast).catch(() => setPast([])) }, [])
   const U = (k: keyof ReviewOptions, v: any) => setO({ ...o, [k]: v })
@@ -62,6 +62,7 @@ function Setup({ ctx }: { ctx: AppCtx }) {
         </div>
       </div>
       <button className="primary big" style={{ maxWidth: 420 }} disabled={ctx.mode !== 'live' || ctx.busy} onClick={() => ctx.runJob('review', s, o)}>▶ Run the review</button>
+      {isBrowser() && <p className="muted small">In the browser this takes a few minutes. Cases are 24 hours here instead of 72 to save time; contacts vary from day to day, so use 72 before you trust the data results.</p>}
       {ctx.mode === 'demo' && <p className="muted small">Running a review needs the engine (top right). The examples below were computed in advance.</p>}
       {past.length > 0 && (
         <div className="card" style={{ marginTop: 14 }}>
@@ -71,7 +72,7 @@ function Setup({ ctx }: { ctx: AppCtx }) {
             <tbody>{past.map((p) => (
               <tr key={p.id} className="clickable" onClick={() => go(`/review/${p.id}`)}>
                 <td>{p.name}</td><td>{utcShort(p.created_utc)}</td><td>{p.passed} of {p.cases}</td><td>{p.limiting}</td>
-                <td>{ctx.mode === 'live' && <button className="icon" title="delete" onClick={(e) => { e.stopPropagation(); api.deleteReview(p.id).then(() => setPast(past.filter((x) => x.id !== p.id))) }}>✕</button>}</td>
+                <td>{api.canDelete(p.id) && <button className="icon" title="delete" onClick={(e) => { e.stopPropagation(); api.deleteReview(p.id).then(() => setPast(past.filter((x) => x.id !== p.id))) }}>✕</button>}</td>
               </tr>))}</tbody>
           </table></div>
         </div>
@@ -106,7 +107,8 @@ function Report({ id, ctx }: { id: string; ctx: AppCtx }) {
         </div>
         <span className="spacer" />
         <button onClick={() => { ctx.setScenario(deepClone(r.scenario)); go('/build') }}>✎ Edit design</button>
-        <a className="export" style={{ padding: '6px 12px' }} href={api.reviewReportUrl(id)} download={`${id}.html`}>⬇ Printable report</a>
+        <a className="export" style={{ padding: '6px 12px' }} href={api.reviewReportUrl(id)} download={`${id}.html`}
+          onClick={async (e) => { if (api.isInPage(id)) { e.preventDefault(); downloadBlob(`${id}.html`, await api.reviewReportFile(id)) } }}>⬇ Printable report</a>
       </div>
       <div className={`verdict-item ${lim.ok ? 'good' : 'bad'}`}>
         {lim.ok ? `✓ All ${r.cases.length} cases meet the requirements. Closest to a limit: ${lim.name}.` : `✕ ${r.stats.cases - r.stats.passed} of ${r.stats.cases} cases miss a requirement. Most limiting: ${lim.name}. ${lim.checks.filter((c) => !c.ok).map((c) => `${c.check}: ${c.value}`).join('; ')}.`}

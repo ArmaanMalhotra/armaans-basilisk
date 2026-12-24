@@ -7,6 +7,7 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   base: './',
+  worker: { format: 'es' },  // engine.worker.ts loads Pyodide with import()
   build: {
     outDir: process.env.OUT_DIR || '../armaans_basilisk/static',
     emptyOutDir: true,

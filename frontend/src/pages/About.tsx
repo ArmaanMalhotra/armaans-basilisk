@@ -35,6 +35,7 @@ export default function About() {
         <div className="card">
           <h3>What it is not</h3>
           <ul>
+            <li>In the online demo your own runs use a Python copy of the engine, inside this page. It has no reaction wheels and no detailed (GGM03S) gravity. Results stay in this browser.</li>
             <li>Not flight software and not flight-qualified. Treat results as design-phase estimates with margin.</li>
             <li>Power models are first order: fixed conversion efficiencies, no cell voltage, temperature or self-shadowing. The design review covers end of life with two factors you choose.</li>
             <li>The link budget uses a simple antenna pattern and no interference. Replace it with your measured pattern before you commit.</li>

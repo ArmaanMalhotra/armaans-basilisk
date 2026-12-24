@@ -2,10 +2,13 @@
 //
 // live mode: the Basilisk engine (armaans-basilisk serve) answers /api/* - either on the same origin
 //            or at a URL the user enters (default http://127.0.0.1:8765).
-// demo mode: no engine reachable; precomputed example results are read from ./demo/*.json and
+// browser mode: no engine on a server or this computer, so the same Python code runs inside the page (engine.ts) for
+//            the visitor's own designs. Example results are still read from ./demo/*.json.
+// demo mode (?demo, or if the page cannot run the engine): no engine reachable; precomputed example results are read from ./demo/*.json and
 //            scenarios are kept in the browser's localStorage.
 import * as yaml from 'js-yaml'
 import { upgradeScenario } from './util'
+import { engineRequest, startEngine, stopEngine } from './engine'
 import type { ConstellationOptions, ImportResult, ConstellationResult, FirstDaysOptions, FirstDaysResult, Job, Licensing, McResult, NetworkOptions, NetworkResult, ReviewResult, SeparationState, RunMeta, Scenario, SeriesPayload, SweepResult, ValidationReport, VizPayload } from './types'
 
 export class ApiError extends Error {
@@ -19,8 +22,12 @@ export class ApiError extends Error {
 }
 
 let BASE = ''
-let MODE: 'live' | 'demo' = 'live'
-export const getMode = () => MODE
+let MODE: 'live' | 'demo' | 'browser' = 'live'
+/** What the pages may do: 'live' means designs can be simulated, whether by a server or inside this page. */
+export const getMode = (): 'live' | 'demo' => (MODE === 'demo' ? 'demo' : 'live')
+export const isBrowser = () => MODE === 'browser'
+/** The page could not run the simulator: show the precomputed examples only. */
+export const useDemoOnly = () => { if (isBrowser()) MODE = 'demo' }
 export const getBase = () => BASE
 const ENGINE_KEY = 'ab.engineUrl'
 export const savedEngineUrl = () => localStorage.getItem(ENGINE_KEY) || 'http://127.0.0.1:8765'
@@ -53,12 +60,17 @@ export async function detectBackend(): Promise<'live' | 'demo'> {
         BASE = c.replace(/\/+$/, '')
         MODE = 'live'
         if (c) localStorage.setItem(ENGINE_KEY, BASE)
-        return MODE
+        return 'live'
       }
+    }
+    if (typeof WebAssembly === 'object' && typeof Worker === 'function') {
+      MODE = 'browser'
+      startEngine()
+      return 'live'
     }
   }
   MODE = 'demo'
-  return MODE
+  return 'demo'
 }
 
 /** Connect to an engine URL chosen by the user. */
@@ -90,16 +102,18 @@ async function handle<T>(res: Response): Promise<T> {
 
 const u = (p: string) => `${BASE}${p}`
 export async function get<T>(url: string): Promise<T> {
-  return handle<T>(await fetch(u(url)))
+  return handle<T>(await (isBrowser() ? engineRequest('GET', url) : fetch(u(url))))
 }
 export async function post<T>(url: string, body: unknown): Promise<T> {
-  return handle<T>(await fetch(u(url), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
+  return handle<T>(await (isBrowser() ? engineRequest('POST', url, JSON.stringify(body))
+    : fetch(u(url), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })))
 }
 export async function postText<T>(url: string, text: string): Promise<T> {
-  return handle<T>(await fetch(u(url), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: text }))
+  return handle<T>(await (isBrowser() ? engineRequest('POST', url, text, true)
+    : fetch(u(url), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: text })))
 }
 export async function del(url: string): Promise<void> {
-  await handle(await fetch(u(url), { method: 'DELETE' }))
+  await handle(await (isBrowser() ? engineRequest('DELETE', url) : fetch(u(url), { method: 'DELETE' })))
 }
 
 // ------------------------------------------------------------------ demo-mode helpers
@@ -128,13 +142,27 @@ const localAll = (): LocalItem[] => { try { return JSON.parse(localStorage.getIt
 const localSet = (v: LocalItem[]) => localStorage.setItem(LOCAL_KEY, JSON.stringify(v))
 
 type Summary = { id: string; name: string; description: string; modified: string }
-const live = () => MODE === 'live'
+const live = () => MODE !== 'demo'  // can calculate
+const server = () => MODE === 'live'  // has a server with its own examples and saved designs
+/** Results the visitor made have dated names; example results do not, and come from the precomputed files. */
+const own = (id: string) => server() || (isBrowser() && /^\d{8}-/.test(id))
+/** Own results first, then the examples. Does not wait for the engine to load when only examples are needed. */
+async function both(url: string, file: string): Promise<any[]> {
+  if (server()) return get<any[]>(url)
+  const examples = await demo<any[]>(file)
+  return isBrowser() ? [...await get<any[]>(url).catch(() => []), ...examples] : examples
+}
+async function fileOf(url: string): Promise<Blob> {
+  const r = isBrowser() ? await engineRequest('GET', url) : await fetch(u(url))
+  if (!r.ok) await handle(r)
+  return r.blob()
+}
 
 export const api = {
-  health: () => (live() ? get<any>('/api/health') : Promise.resolve({ status: 'demo' })),
-  defaults: () => (live() ? get<Scenario>('/api/defaults') : demo<Scenario>('defaults.json')),
-  examples: () => (live() ? get<{ id: string; name: string; description: string }[]>('/api/examples') : demo<any[]>('examples.json')),
-  example: (id: string) => (live() ? get<Scenario>(`/api/examples/${encodeURIComponent(id)}`) : demo<Scenario>(`examples/${id}.json`)),
+  health: () => (server() ? get<any>('/api/health') : Promise.resolve({ status: 'demo' })),
+  defaults: () => (server() ? get<Scenario>('/api/defaults') : demo<Scenario>('defaults.json')),
+  examples: () => (server() ? get<{ id: string; name: string; description: string }[]>('/api/examples') : demo<any[]>('examples.json')),
+  example: (id: string) => (server() ? get<Scenario>(`/api/examples/${encodeURIComponent(id)}`) : demo<Scenario>(`examples/${id}.json`)),
   validate: (s: Scenario) => (live() ? post<{ ok: boolean; orbit: any; trust: any[] }>('/api/validate', s) : Promise.resolve(null)),
   yaml: async (s: Scenario) => (live() ? post<string>('/api/yaml', s) : yaml.dump(s, { noRefs: true, lineWidth: 120 })),
   importFile: async (text: string): Promise<ImportResult> => {
@@ -146,17 +174,17 @@ export const api = {
   },
   parse: async (text: string) => (live() ? postText<Scenario>('/api/parse', text) : (yaml.load(text) as Scenario)),
   scenarios: async (): Promise<Summary[]> => {
-    if (live()) return get<Summary[]>('/api/scenarios')
+    if (server()) return get<Summary[]>('/api/scenarios')
     return localAll().map(({ scenario: _s, ...rest }) => rest)
   },
   scenario: async (id: string): Promise<Scenario> => {
-    if (live()) return get<Scenario>(`/api/scenarios/${encodeURIComponent(id)}`)
+    if (server()) return get<Scenario>(`/api/scenarios/${encodeURIComponent(id)}`)
     const it = localAll().find((x) => x.id === id)
     if (!it) throw new ApiError(404, 'Scenario not found')
     return it.scenario
   },
   saveScenario: async (s: Scenario): Promise<{ id: string }> => {
-    if (live()) return post<{ id: string }>('/api/scenarios', s)
+    if (server()) return post<{ id: string }>('/api/scenarios', s)
     const id = s.name.replace(/[^A-Za-z0-9_-]+/g, '-').toLowerCase().slice(0, 60) || 'scenario'
     const items = localAll().filter((x) => x.id !== id)
     items.unshift({ id, name: s.name, description: s.description, modified: new Date().toISOString(), scenario: s })
@@ -164,33 +192,35 @@ export const api = {
     return { id }
   },
   deleteScenario: async (id: string) => {
-    if (live()) return del(`/api/scenarios/${encodeURIComponent(id)}`)
+    if (server()) return del(`/api/scenarios/${encodeURIComponent(id)}`)
     localSet(localAll().filter((x) => x.id !== id))
   },
   startRun: (s: Scenario) => (live() ? post<{ job_id: string }>('/api/runs', s) : needEngine()),
   startMc: (s: Scenario) => (live() ? post<{ job_id: string }>('/api/montecarlo', s) : needEngine()),
   startSweep: (s: Scenario) => (live() ? post<{ job_id: string }>('/api/sweep', s) : needEngine()),
   job: (id: string) => get<Job>(`/api/jobs/${id}`),
-  runs: () => (live() ? get<any[]>('/api/runs') : demo<any[]>('runs.json')),
-  run: (id: string) => (live() ? get<RunMeta>(`/api/runs/${id}`) : demo<RunMeta>(`runs/${id}/meta.json`)),
+  runs: () => both('/api/runs', 'runs.json'),
+  run: (id: string) => (own(id) ? get<RunMeta>(`/api/runs/${id}`) : demo<RunMeta>(`runs/${id}/meta.json`)),
   series: (id: string, maxPoints = 3000) =>
-    live() ? get<SeriesPayload>(`/api/runs/${id}/series?max_points=${maxPoints}`) : demo<SeriesPayload>(`runs/${id}/series.json`),
-  viz: (id: string) => (live() ? get<VizPayload>(`/api/runs/${id}/viz`) : demo<VizPayload>(`runs/${id}/viz.json`)),
-  deleteRun: (id: string) => (live() ? del(`/api/runs/${id}`) : needEngine()),
-  mcs: () => (live() ? get<any[]>('/api/montecarlo') : demo<any[]>('mc.json')),
-  mc: (id: string) => (live() ? get<McResult>(`/api/montecarlo/${id}`) : demo<McResult>(`mc/${id}.json`)),
-  mcCase: (id: string, idx: number) => (live() ? get<Scenario>(`/api/montecarlo/${id}/case/${idx}`) : needEngine()),
-  deleteMc: (id: string) => (live() ? del(`/api/montecarlo/${id}`) : needEngine()),
-  sweeps: () => (live() ? get<any[]>('/api/sweep') : demo<any[]>('sweeps.json')),
-  sweep: (id: string) => (live() ? get<SweepResult>(`/api/sweep/${id}`) : demo<SweepResult>(`sweep/${id}.json`)),
-  sweepCase: (id: string, idx: number) => (live() ? get<Scenario>(`/api/sweep/${id}/case/${idx}`) : needEngine()),
-  deleteSweep: (id: string) => (live() ? del(`/api/sweep/${id}`) : needEngine()),
+    own(id) ? get<SeriesPayload>(`/api/runs/${id}/series?max_points=${maxPoints}`) : demo<SeriesPayload>(`runs/${id}/series.json`),
+  viz: (id: string) => (own(id) ? get<VizPayload>(`/api/runs/${id}/viz`) : demo<VizPayload>(`runs/${id}/viz.json`)),
+  deleteRun: (id: string) => (own(id) ? del(`/api/runs/${id}`) : needEngine()),
+  mcs: () => both('/api/montecarlo', 'mc.json'),
+  mc: (id: string) => (own(id) ? get<McResult>(`/api/montecarlo/${id}`) : demo<McResult>(`mc/${id}.json`)),
+  mcCase: async (id: string, idx: number) => (own(id) ? get<Scenario>(`/api/montecarlo/${id}/case/${idx}`)
+    : isBrowser() ? post<Scenario>('/api/example_case', { kind: 'mc', index: idx, result: await demo<unknown>(`mc/${id}.json`) }) : needEngine()),
+  deleteMc: (id: string) => (own(id) ? del(`/api/montecarlo/${id}`) : needEngine()),
+  sweeps: () => both('/api/sweep', 'sweeps.json'),
+  sweep: (id: string) => (own(id) ? get<SweepResult>(`/api/sweep/${id}`) : demo<SweepResult>(`sweep/${id}.json`)),
+  sweepCase: async (id: string, idx: number) => (own(id) ? get<Scenario>(`/api/sweep/${id}/case/${idx}`)
+    : isBrowser() ? post<Scenario>('/api/example_case', { kind: 'sweep', index: idx, result: await demo<unknown>(`sweep/${id}.json`) }) : needEngine()),
+  deleteSweep: (id: string) => (own(id) ? del(`/api/sweep/${id}`) : needEngine()),
   startReview: (s: Scenario, options: unknown) => (live() ? post<{ job_id: string }>('/api/review', { scenario: s, options }) : needEngine()),
-  reviews: () => (live() ? get<any[]>('/api/review') : demo<any[]>('reviews.json')),
-  review: (id: string) => (live() ? get<ReviewResult>(`/api/review/${id}`) : demo<ReviewResult>(`review/${id}.json`)),
-  reviewReportUrl: (id: string) => (live() ? u(`/api/review/${id}/report`) : `./demo/review/${id}.html`),
-  deleteReview: (id: string) => (live() ? del(`/api/review/${id}`) : needEngine()),
-  cancelJob: (id: string) => del(`/api/jobs/${id}`),
+  reviews: () => both('/api/review', 'reviews.json'),
+  review: (id: string) => (own(id) ? get<ReviewResult>(`/api/review/${id}`) : demo<ReviewResult>(`review/${id}.json`)),
+  reviewReportUrl: (id: string) => (server() ? u(`/api/review/${id}/report`) : `./demo/review/${id}.html`),
+  deleteReview: (id: string) => (own(id) ? del(`/api/review/${id}`) : needEngine()),
+  cancelJob: async (id: string) => (isBrowser() ? stopEngine() : del(`/api/jobs/${id}`)),
   separationState: (text: string, year: number | null) => (live() ? post<SeparationState[]>('/api/separation_state', { text, year }) : needEngine()),
   licensing: (s: Scenario) => (live() ? post<Licensing>('/api/licensing', s) : demoFor<Licensing>('licensing.json', s)),
   firstDays: (s: Scenario, options: FirstDaysOptions) =>
@@ -198,9 +228,21 @@ export const api = {
   network: (s: Scenario, options: NetworkOptions) => (live() ? post<NetworkResult>('/api/network', { scenario: s, options }) : demoFor<NetworkResult>('network.json', s)),
   constellation: (s: Scenario, options: ConstellationOptions) => (live() ? post<ConstellationResult>('/api/constellation', { scenario: s, options }) : demoFor<ConstellationResult>('constellation.json', s)),
   celestrak: (norad: number) =>
-    live() ? get<{ name: string; line1: string; line2: string; source: string; retrieved_utc: string }>(`/api/celestrak/${norad}`) : needEngine(),
-  validation: () => (live() ? get<ValidationReport>('/api/validation') : demo<ValidationReport>('validation.json')),
-  exportUrl: (id: string, fmt: string) => (live() ? u(`/api/runs/${id}/export/${fmt}`) : `./demo/runs/${id}/export.${fmt}`),
+    isBrowser() ? celestrakDirect(norad) : live() ? get<{ name: string; line1: string; line2: string; source: string; retrieved_utc: string }>(`/api/celestrak/${norad}`) : needEngine(),
+  validation: () => (server() ? get<ValidationReport>('/api/validation') : demo<ValidationReport>('validation.json')),
+  exportUrl: (id: string, fmt: string) => (server() ? u(`/api/runs/${id}/export/${fmt}`) : `./demo/runs/${id}/export.${fmt}`),
+  canDelete: own,
+  /** Results made in this page have no address to link to: fetch the file, then save it. */
+  isInPage: (id: string) => isBrowser() && own(id),
+  exportFile: (id: string, fmt: string) => fileOf(`/api/runs/${id}/export/${fmt}`),
+  reviewReportFile: (id: string) => fileOf(`/api/review/${id}/report`),
+}
+
+async function celestrakDirect(norad: number) {
+  const source = `https://celestrak.org/NORAD/elements/gp.php?CATNR=${Math.trunc(norad) || 0}&FORMAT=TLE`
+  const lines = (await (await fetch(source)).text()).split('\n').map((l) => l.trimEnd()).filter(Boolean)
+  if (lines.length < 3 || !lines[1].startsWith('1 ')) throw new ApiError(404, 'No TLE found for that catalogue number')
+  return { name: lines[0], line1: lines[1], line2: lines[2], source, retrieved_utc: new Date().toISOString().slice(0, 19) + 'Z' }
 }
 
 /** Poll a job until it finishes. Calls onProgress on every poll. */

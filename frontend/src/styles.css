@@ -229,7 +229,7 @@ button.small { white-space: nowrap; }
 /* phones: wide tables scroll sideways instead of stretching the page */
 .editor-main { min-width: 0; }
 @media (max-width: 700px) {
-  .edit-table, table.data.validation { display: block; overflow-x: auto; }
+  .edit-table, table.data { display: block; overflow-x: auto; }
   .editor-head { flex-wrap: wrap; }
   .title-input { min-width: 0; }
   .seg { flex-wrap: wrap; }

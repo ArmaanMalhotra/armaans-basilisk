@@ -8,7 +8,7 @@ What happens to a satellite when a solar panel fails and a ground station goes o
 
 The [6U example](armaans_basilisk/examples/06_eo_6u_imaging_downlink.yaml) starts with Svalbard offline for six hours. At hour 12, one solar panel fails for twelve hours. Follow the battery and storage plots, then compare the same design across the Monte Carlo runs. The [parameter sweep](https://armaanmalhotra.github.io/armaans-basilisk/#/sweep/sweep_06_eo_6u_imaging_downlink) varies downlink rate and storage together.
 
-The browser demo uses precomputed simulations. Install the local engine below to run your own cases. This is an independent design study tool built on CU Boulder’s Basilisk framework. See the [model limits](#limitations) before interpreting results.
+The demo runs in your browser with nothing to install: open an example, change it and press Run. It uses a Python copy of the engine that is checked against Basilisk; the example results come from Basilisk itself. Install the local engine below for the real thing. This is an independent design study tool built on CU Boulder’s Basilisk framework. See the [model limits](#limitations) before interpreting results.
 
 ## What it does
 
@@ -55,8 +55,8 @@ pip install -e ".[dev]"                                # installs Basilisk (bsk)
 armaans-basilisk serve                                 # engine on http://127.0.0.1:8765
 ```
 
-`serve` opens the hosted UI, which detects the engine on your machine and switches from demo to live mode.
-If it doesn't, click **Connect engine**. Your data stays local: the page talks only to `127.0.0.1`.
+`serve` opens the hosted UI, which detects the engine on your machine and uses it instead of the browser version.
+If it doesn't, click **Full engine**, then **Connect**. Your data stays local: the page talks only to `127.0.0.1`.
 Chrome, Edge and Firefox allow this; Safari blocks it, so build the UI locally to use Safari.
 
 To serve the UI from the engine itself (offline use, or after changing the UI), build it once with Node 20+:
@@ -116,6 +116,7 @@ The numbers are illustrative placeholders, not any team's real data.
 ## Limitations
 
 * Not flight software and not flight-qualified. Use it for design-phase estimates, with margin.
+* In the online demo your own runs use a Python copy of the engine: no reaction wheels, no GGM03S gravity, one processor core. `tests/test_lite.py` compares it with Basilisk over 12-hour runs (positions within 0.1 km, battery charge within 0.1 %).
 * The power model is first order: fixed conversion efficiencies, and no cell voltage, temperature or self-shadowing. Scenario files without a `power_losses` section have no losses, so their margins are optimistic. The design review covers end of life with two factors you choose.
 * The link budget uses a simple antenna pattern and no interference. Replace it with your measured pattern before you commit.
 * Imaging access uses an elevation mask and a minimum Sun elevation, not a sensor field of view. It does not model clouds.
@@ -151,7 +152,8 @@ frontend/ (React + TypeScript + Vite, CesiumJS, Plotly)  ──HTTP──▶  ar
 ```
 
 GitHub Pages hosts a static build. A workflow runs Basilisk on GitHub's runners to precompute the example results
-(`scripts/build_demo.py`) and the validation report. When no engine is reachable, the UI falls back to that data.
+(`scripts/build_demo.py`) and the validation report. When no local engine is reachable, the UI shows those examples and runs your own
+designs inside the page: `browser.py` and `lite.py`, in Pyodide, packed by `scripts/build_browser_engine.py`.
 
 ## Credits & licence
 

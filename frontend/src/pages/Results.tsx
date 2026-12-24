@@ -5,7 +5,7 @@ import { api, getMode } from '../api'
 import CesiumView, { type CesiumHandle } from '../components/CesiumView'
 import Plot, { COLORS } from '../components/Plot'
 import type { RunMeta, SeriesPayload, VizPayload } from '../types'
-import { deepClone, downloadText, fmt, pct, utcShort } from '../util'
+import { deepClone, downloadBlob, downloadText, fmt, pct, utcShort } from '../util'
 import { Empty, ErrorBox, Stat, TrustBadges } from '../ui'
 
 export default function Results({ id, ctx }: { id: string; ctx: AppCtx }) {
@@ -41,7 +41,7 @@ export default function Results({ id, ctx }: { id: string; ctx: AppCtx }) {
           <h2>{sc.name}</h2>
           <div className="muted small">
             Run {id} · {utcShort(meta.start_utc)} · {fmt(s.duration_hours, 1)} h · {fmt(s.orbits_simulated, 1)} orbits ·
-            simulated in {fmt(meta.provenance?.wall_time_s, 2)} s with Basilisk {meta.provenance?.basilisk_version}
+            simulated in {fmt(meta.provenance?.wall_time_s, 2)} s with {meta.provenance?.basilisk_version?.includes('browser') ? 'the browser version of the engine (a Python copy, checked against Basilisk)' : `Basilisk ${meta.provenance?.basilisk_version}`}
           </div>
         </div>
         <span className="spacer" />
@@ -164,7 +164,7 @@ export default function Results({ id, ctx }: { id: string; ctx: AppCtx }) {
             <tbody>
               {Object.entries(meta.provenance ?? {}).map(([k, v]) => <tr key={k}><td>{k}</td><td className="mono">{String(v)}</td></tr>)}
               <tr><td>attitude model</td><td>{meta.meta?.attitude_model}</td></tr>
-              <tr><td>Basilisk modules</td><td>{(meta.meta?.basilisk_modules ?? []).join(', ')}</td></tr>
+              <tr><td>{meta.provenance?.basilisk_version?.includes('browser') ? 'Python copies of' : 'Basilisk modules'}</td><td>{(meta.meta?.basilisk_modules ?? []).join(', ')}</td></tr>
             </tbody>
           </table>
         </div>
@@ -188,6 +188,9 @@ function ExportLink({ id, fmt: f, label, help, meta, series }: { id: string; fmt
         else if (series) downloadText(`${id}.csv`, seriesCsv(series), 'text/csv')
       }}><b>{label}</b><span className="muted small">{help}{f === 'csv' ? ' (decimated in the demo)' : ''}</span></button>
     )
+  }
+  if (api.isInPage(id)) {
+    return <button className="export" onClick={async () => downloadBlob(`${id}.${f}`, await api.exportFile(id, f))}><b>{label}</b><span className="muted small">{help}</span></button>
   }
   return <a className="export" href={api.exportUrl(id, f)} download><b>{label}</b><span className="muted small">{help}</span></a>
 }

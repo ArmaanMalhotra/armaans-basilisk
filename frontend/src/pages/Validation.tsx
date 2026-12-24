@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api } from '../api'
+import { isBrowser, api } from '../api'
 import type { ValidationReport } from '../types'
 import { utcShort } from '../util'
 import { Empty, ErrorBox } from '../ui'
@@ -25,6 +25,7 @@ export default function Validation() {
         {rep.basilisk_version ? ` · Basilisk ${rep.basilisk_version}` : ''}{rep.tool_version ? ` · app ${rep.tool_version}` : ''}
         {(rep as any).quick ? ' · quick mode' : ''}
       </div>
+      {isBrowser() && <p className="muted">These checks ran on the full engine. The version inside this page is a Python copy: the test suite compares whole runs of it with Basilisk (positions within 0.1 km, battery charge within 0.1 % over 12 hours).</p>}
       {rep.note && <p className="muted">{rep.note}</p>}
       {cats.map((cat) => (
         <div key={cat} className="card">

@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -41,6 +42,8 @@ def main() -> None:
     from armaans_basilisk.engine import run_scenario
     from armaans_basilisk.schema import Scenario
     from armaans_basilisk.server import EXAMPLES, defaults, validation_report
+
+    subprocess.run([sys.executable, Path(__file__).with_name("build_browser_engine.py")], check=True)
     from armaans_basilisk.trust import trust_labels
 
     if OUT.exists() and not args.only:

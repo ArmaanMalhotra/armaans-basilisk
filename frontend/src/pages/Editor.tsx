@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AppCtx } from '../App'
-import { api, ApiError } from '../api'
+import { isBrowser, api, ApiError } from '../api'
 import type {
   Attitude, PointingRule, Dispersion, DispersionParam, Failure, FailureType, GroundStation, Load, LoadWhen, Orbit, Scenario,
   ImportNote, ImportResult, RfLink, PowerLosses, SeparationState, SolarPanel, Target, TrustLabel, Vec3,
@@ -346,6 +346,7 @@ export default function Editor({ ctx, busy }: { ctx: AppCtx; busy: boolean }) {
       <aside className="editor-side">
         <div className="card actions">
           <button className="primary big" disabled={!canRun} onClick={() => ctx.runJob('run', s)}>▶ Run simulation</button>
+          {isBrowser() && !check && <p className="muted small">Loading the simulator into this page. The first visit takes a little longer.</p>}
           <div className="row">
             <button disabled={!canRun || !s.monte_carlo.dispersions.length} onClick={() => ctx.runJob('montecarlo', s)}
               title={s.monte_carlo.dispersions.length ? '' : 'Add dispersions in the Monte Carlo section'}>🎲 Monte Carlo ({s.monte_carlo.runs})</button>
