@@ -42,7 +42,7 @@ python3.12 -m venv .venv && .venv/bin/pip install -e .
 .venv/bin/armaans-basilisk serve
 ```
 
-It opens by itself. Change something and press **View this satellite**. It flies in a few seconds, the tested fix follows, and the 100 test runs take a minute or two. Delete `~/basilisk-try` when you are done.
+It opens by itself. Change something and press **View this satellite**. It flies in a few seconds and the suggested fix follows in about ten. The test runs then take two to three minutes, or up to ten for a long flight over many targets. The page says when a fix is still being checked, and its number can grow until then. Delete `~/basilisk-try` when you are done.
 
 ## 3. Decisions you might want to reverse
 
@@ -55,6 +55,7 @@ It opens by itself. Change something and press **View this satellite**. It flies
 
 ## 4. What is unfinished or weak
 
+- **The verdict on a tumbling satellite is a rule, not a simulation.** The engine still counts photos and downloads made while tumbling. The page says they cannot be relied on.
 - **Installing the engine is still the hardest step.** It needs Python and four typed commands. A one-click app would help more than anything else on this list.
 - **Safari blocks the website from reaching the engine.** The page the engine opens by itself does work in Safari.
 - **Not tried on a real phone or on Windows.** Phone layouts were checked at phone size, and all browser tests pass in the engines of Chrome, Safari and Firefox on this Mac.
@@ -72,7 +73,7 @@ It opens by itself. Change something and press **View this satellite**. It flies
 
 ## 6. How to publish it, or throw it away
 
-**Publishing changes the live site.** A push to `main` starts it automatically. It takes one to two hours, because GitHub flies every demo a few hundred times.
+**Publishing changes the live site.** A push to `main` starts it automatically. It takes up to an hour or two, because GitHub flies every demo a few hundred times.
 
 ```bash
 git checkout main

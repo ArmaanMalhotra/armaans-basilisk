@@ -42,7 +42,7 @@ To work on the code, clone the repository, run `pip install -e ".[dev]"`, then `
 
 The physics is [Basilisk](https://hanspeterschaub.info/basilisk/), a simulator from the University of Colorado Boulder. It covers gravity, air drag, sunlight and shadow, pointing, power and station contact. This project adds the design form, data storage and downlink, failures, random runs, the verdict and the fix finder.
 
-A finished flight is followed by up to three rounds of extra flights: larger and smaller values of the setting behind the problem, 100 runs with small random changes, and one run each with a failed panel and a lost station.
+A finished flight is followed by up to three rounds of extra flights: larger and smaller values of the setting behind the problem, 100 runs with small random changes, and one run each with a failed panel and a lost station. The page fills in as they finish, usually within three minutes.
 
 ## Command line
 

@@ -54,7 +54,7 @@ function Flying({ source, main, study }: { source: Source; main: Flown; study: S
           <h1>{name}</h1>
           {event && <p className="event">{event}</p>}
           {say ? <><h2 className={say.tone}>{say.head}</h2><p className="body">{say.body}</p></> : <p className="body">Working out the verdict…</p>}
-          {study && shown.id === 'first' && study.problem.id !== 'ok' && <p className={study.fix && !study.fix.none ? 'fix' : 'fix none'}>{study.fix ? `${fixText(study.fix, study.problem, study.chance_fix)}${study.fix.none && study.problem.id === 'no_contact' ? ` ${stationFinding(study.stations, study.problem) ?? ''}` : ''}` : 'Testing fixes…'}</p>}
+          {study && shown.id === 'first' && study.problem.id !== 'ok' && <p className={study.fix && !study.fix.none ? 'fix' : 'fix none'}>{study.fix ? `${fixText(study.fix, study.problem, study.chance_fix)}${study.fix.none && study.problem.id === 'no_contact' ? ` ${stationFinding(study.stations, study.problem) ?? ''}` : ''}${!study.fix.none && !study.chance_fix && !study.done ? ' Still being checked.' : ''}` : 'Testing fixes…'}</p>}
           {first.scenario.spacecraft.loads.some((l) => l.payload_type === 'laser') && <p className="caveat">Only the laser’s power and aim are simulated.</p>}
           {p && <dl>{keyNumbers(p, shown.data.run).map((k) => <div key={k.label}><dt>{k.label}</dt><dd className={k.tone === 'good' ? '' : k.tone}>{k.value}</dd></div>)}</dl>}
           {(shown.id === 'first' || shown.id === 'fix') && <p className="chance">{chance ? chanceText(chance) : study && !study.done ? `Test runs: ${study.progress?.stage.startsWith('chance') ? `${study.progress.done} of ${study.progress.total}` : 'waiting'}` : ''}</p>}

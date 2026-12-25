@@ -29,6 +29,9 @@ Read `SPEC.md` first, then this file.
 | Milestone 4: Three.js globe with the satellite, orbit, stations and data beam, tested against the old view | `495fe2d` |
 | Milestones 5 to 8: View's text, What if, seven detail sections, menus, install panel, old links, Advanced mode, browser tests for all of it | `514288b` |
 | Milestone 9, first half: 23 review findings fixed, a fifth of the text cut, phone layout | `155092a` |
+| Browser tests in the engines of Chrome, Safari and Firefox; REPORT.md | `ed0cd17` |
+| Milestone 9, second half: 25 more findings fixed | `18aefed` |
+| Milestone 10: README pictures, final screenshots, built site, faster flights | see `git log` |
 
 ## Blocked
 
@@ -148,3 +151,4 @@ How: everything is placed relative to the camera in double precision, and Earth 
 
 - Ctrl+C now stops the engine at once. Before, it could print a page of errors.
 - Background flights run at lower priority, so the page stays quick.
+- Flights are 10 to 25% faster. Switch messages are only written when a switch changes, and places that cannot be in view yet are not checked. Every number is byte for byte the same on 11 designs, among them very stretched and very high orbits.

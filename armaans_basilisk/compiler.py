@@ -832,9 +832,19 @@ def _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step
     st_geo = [(vertical_tilt_rad(g.lat_deg, g.alt_m), math.radians(g.min_elevation_deg)) for g in sc.ground_stations]
     tg_geo = [(vertical_tilt_rad(g.lat_deg, g.alt_m), math.radians(g.min_elevation_deg)) for g in sc.targets]
 
-    def visible(msg, geo):
-        """Geodetic elevation above the mask (same test the pass table uses)."""
+    not_before: dict = {}  # site -> the earliest time it could come into view
+
+    def visible(msg, geo, t):
+        """Geodetic elevation above the mask (same test the pass table uses). A satellite below the horizon by a height h needs
+        at least h / speed to rise above it. No orbit around the Earth is faster than 11.2 km/s, so until then nothing is read."""
+        if t < not_before.get(id(msg), -1.0):
+            return False
         a = msg()
+        if a.elevation < geo[1] - abs(geo[0]) - 1e-6:  # the tilt between the two verticals cannot lift it above the mask
+            if geo[1] >= 0 and a.slantRange > 0:
+                below = -a.slantRange * (math.sin(a.elevation) + abs(geo[0]) + 1e-3)
+                not_before[id(msg)] = t + below / (11300.0 + 7.3e-5 * a.slantRange) - 2 * step_s
+            return False
         return math.asin(max(-1.0, min(1.0, math.cos(geo[0]) * math.sin(a.elevation)
                                        + math.sin(geo[0]) * math.cos(a.elevation) * math.cos(a.azimuth)))) >= geo[1]
 
@@ -852,6 +862,7 @@ def _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step
             self.panelMsgs = []
             self.txMsg = None
             self.shed = [False] * len(sinks)
+            self.said: dict = {}
             self.storage_kbit = comms.initial_storage_MB * 8000.0
             self.cap_kbit = comms.storage_capacity_MB * 8000.0
             self.gen_kbit = 0.0
@@ -901,6 +912,9 @@ def _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step
             return float(up @ s) >= math.sin(math.radians(lim)) * math.sqrt(float(up @ up) * float(s @ s))
 
         def _write(self, msg, on, t):
+            if self.said.get(id(msg)) == on:  # a message keeps its value until it is written again
+                return
+            self.said[id(msg)] = on
             pl = messaging.DeviceStatusMsgPayload()
             pl.deviceStatus = 1 if on else 0
             msg.write(pl, t, self.moduleID)
@@ -915,11 +929,11 @@ def _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step
             act = [f for f in failures if _active(f, t_h)]
             out_st = {f.target for f in act if f.type == "station_outage"}
             all_out = any(f.type == "station_outage" and not f.target for f in act)
-            st_acc = [visible(m, st_geo[i]) and not all_out and st_names[i] not in out_st
+            st_acc = [visible(m, st_geo[i], t_s) and not all_out and st_names[i] not in out_st
                       for i, m in enumerate(self.accInMsgs)]
             in_pass = any(st_acc)
             on_tgt = tuple(i for i, m in enumerate(self.tgtInMsgs)
-                           if visible(m, tg_geo[i]) and self._lit(i) and self._aimed("target_access", i, self.tgStateMsgs))
+                           if visible(m, tg_geo[i], t_s) and self._lit(i) and self._aimed("target_access", i, self.tgStateMsgs))
             over_tgt = bool(on_tgt)
             on_st = tuple(i for i, ok in enumerate(st_acc) if ok and self._aimed("ground_pass", i, self.gsInMsgs))
             if self.batInMsg.isWritten():
