@@ -15,7 +15,7 @@ export function batteryFinding(r: RunMeta, v: Viz): string {
 }
 /** Average power by user, losses last. */
 export function powerParts(r: RunMeta): { name: string; v: number; kind: 'use' | 'lost' }[] {
-  const x = s(r), rows = Object.entries(x.per_load as Record<string, { energy_Wh: number }>).map(([name, l]) => ({ name: name === 'transmitter' ? 'radio transmitter' : name, v: l.energy_Wh / x.duration_hours, kind: 'use' as const })).filter((l) => l.v > 0)
+  const x = s(r), rows = Object.entries(x.per_load as Record<string, { energy_Wh: number }>).map(([name, l]) => ({ name: name === 'transmitter' ? 'radio transmitter' : name === 'radio' ? 'radio payload' : name, v: l.energy_Wh / x.duration_hours, kind: 'use' as const })).filter((l) => l.v > 0)
   // the same losses everywhere: what wiring and charging would take if every watt were used. The rest of what a full battery turns away is spare
   const lost = x.orbit_avg_losses_W as number, rest = [{ name: 'spare, battery full', v: Math.max(0, (x.orbit_avg_unused_W ?? 0) - (lost - (x.orbit_avg_losses_taken_W ?? lost))) }, { name: 'lost in wiring and charging', v: lost }]
   return [...rows.sort((a, b) => b.v - a.v), ...rest.filter((l) => l.v > 0.0005).map((l) => ({ ...l, kind: 'lost' as const }))]
@@ -49,11 +49,11 @@ export const INPUT: Record<string, string> = {
 }
 export function chanceFinding(c: Chance): string {
   const mid = c.spare[c.spare.length >> 1], short = mid < 0 && c.about !== 'other' ? ` A typical run was ${c.about === 'data' ? `${fmtData(-mid)} a day` : c.about === 'power' ? fmtPower(-mid) : `${fmtPct(-mid)} of charge`} short.` : ''
-  if (c.worked === c.runs || c.worked === 0) return `It ${c.worked ? 'worked' : 'failed'} in all ${c.runs} test runs.${short}`
-  const d = c.drivers[0], [lo, hi] = c.range95
+  const d = c.drivers[0], most = d && c.about !== 'other' && Math.abs(d.rho) > 0.3 ? ` The result depends most on ${INPUT[d.parameter] ?? d.parameter}.` : ''
+  if (c.worked === c.runs || c.worked === 0) return `It ${c.worked ? 'worked' : 'failed'} in all ${c.runs} test runs.${short}${c.worked ? '' : most}`
+  const [lo, hi] = c.range95
   const sure = `It worked in ${c.worked} of ${c.runs} test runs, so the true rate is likely ${fmtPct(lo)} to ${fmtPct(hi)}.`
-  if (short) return sure.replace(/, so.*/, '.') + short
-  return d && c.about !== 'other' && Math.abs(d.rho) > 0.3 ? `${sure} The result depends most on ${INPUT[d.parameter] ?? d.parameter}.` : sure
+  return `${short ? sure.replace(/, so.*/, '.') + short : sure}${most}`
 }
 /** A design review case in plain words. */
 export function plainCase(r: Row, alarm: number): { name: string; what: string } {

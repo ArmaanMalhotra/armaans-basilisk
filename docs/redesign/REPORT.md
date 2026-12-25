@@ -42,7 +42,7 @@ python3.12 -m venv .venv && .venv/bin/pip install -e .
 .venv/bin/armaans-basilisk serve
 ```
 
-It opens by itself. Change something and press **View this satellite**. It flies in a few seconds and the suggested fix follows in about ten. The test runs then take two to three minutes, or up to ten for a long flight over many targets. The page says when a fix is still being checked, and its number can grow until then. Delete `~/basilisk-try` when you are done.
+It opens by itself. Change something and press **View this satellite**. It flies in a few seconds and the suggested fix follows in about ten. The test runs then take two to three minutes, or ten to fifteen for a long flight over many targets. The page says when a fix is still being checked, and its number can grow until then. Delete `~/basilisk-try` when you are done.
 
 ## 3. Decisions you might want to reverse
 

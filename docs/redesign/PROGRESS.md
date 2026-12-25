@@ -9,12 +9,11 @@ Read `SPEC.md` first, then this file.
 
 ## In progress
 
-- Milestone 10: README pictures, milestone screenshots, the built site in `site/`, last full check.
+Nothing. All ten milestones are done.
 
 ## Backlog (ranked)
 
-1. Milestone 10: README with new screenshots, REPORT.md, milestone screenshots at three sizes
-2. Another round of the ten weakest things
+1. Another round of the ten weakest things, if there is time
 
 ## Done
 
@@ -47,7 +46,7 @@ Nothing.
 
 ## Needs the owner
 
-Nothing yet.
+See section 5 of `REPORT.md`.
 
 ### Review after milestone 3, and what changed
 
@@ -152,3 +151,4 @@ How: everything is placed relative to the camera in double precision, and Earth 
 - Ctrl+C now stops the engine at once. Before, it could print a page of errors.
 - Background flights run at lower priority, so the page stays quick.
 - Flights are 10 to 25% faster. Switch messages are only written when a switch changes, and places that cannot be in view yet are not checked. Every number is byte for byte the same on 11 designs, among them very stretched and very high orbits.
+- Last full check: 281 Python tests, 24 of 24 validation checks, 476 page tests, and 27 browser tests in each of the engines of Chrome, Safari and Firefox. The steps in `REPORT.md` were followed as written, in a clean folder.

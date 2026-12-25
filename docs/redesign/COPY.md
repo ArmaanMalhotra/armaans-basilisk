@@ -1,6 +1,6 @@
 # Every piece of interface text
 
-Made by `scripts/interface_text.py`. 4306 words. … marks a number or name filled in later.
+Made by `scripts/interface_text.py`. 4308 words. … marks a number or name filled in later.
 
 ## App.tsx
 
@@ -420,6 +420,7 @@ Made by `scripts/interface_text.py`. 4306 words. … marks a number or name fill
 - would keep it running
 - would keep it up
 - would bring it down
+- would fix that
 - would clear it
 - About … m² of panels, up from … m², ….
 - Two panel wings with … m² of cells ….
@@ -483,9 +484,9 @@ Made by `scripts/interface_text.py`. 4306 words. … marks a number or name fill
 - how much data it makes
 - A typical run was …
 - : c.about === 'power' ? fmtPower(-mid) :
-- It … in all … test runs.…
+- The result depends most on ….
+- It … in all … test runs.……
 - It worked in … of … test runs, so the true rate is likely … to ….
-- … The result depends most on ….
 - Passes over at … instead
 - Orbit … km too …
 - Starts …
