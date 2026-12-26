@@ -1,0 +1,952 @@
+# Every piece of interface text
+
+Made by `scripts/interface_text.py`. 4431 words. … marks a number or name filled in later.
+
+## App.tsx
+
+- Opened ….
+- That link could not be read.
+- It could not be flown. …
+- Opening the file…
+- Saved. It is under Open.
+- Saved in this browser, under Open.
+- It could not be saved. Download the design file instead.
+- Armaan’s Basilisk
+- Build
+- View
+- Engine ready
+- More
+- Save
+- Download the design file
+- Install the engine
+- How accurate is this?
+- About
+- … things changed
+- Go back to
+- Dismiss
+- Opening the flight…
+- This flight is saved with the engine on your computer. Start the engine, then reload this page.
+- Back to Build
+
+## OpenMenu.tsx
+
+- Demos
+- Illustrative numbers.
+- Open a file
+- YAML, JSON or a Satsheet project.
+- All five use illustrative numbers.
+- My saved designs
+- Delete …
+- Delete …? This cannot be undone.
+- None yet.
+- Looking…
+- Open
+- Open a design
+
+## Panels.tsx
+
+- … -m venv basilisk
+- armaans-basilisk serve
+- This design needs the engine
+- Install the engine
+- This page cannot fly …. The free engine on your computer can. Your design is kept here.
+- Your designs fly in this page already. The free engine on your computer uses Basilisk itself, and adds reaction wheels and a full gravity map.
+- Open this page on a computer to install it.
+- Your computer
+- Windows
+- Mac or Linux
+- Copied
+- Copy the commands
+- Download the design file
+- Paste them into
+- Command Prompt
+- Terminal
+- Watch the original
+- How accurate is this?
+- The numbers in View come from Basilisk
+- The examples were flown with Basilisk
+- Your own designs fly in your browser, on a copy of Basilisk’s models. On the five examples the two agree within 1%.
+- Read the full report
+- The numbers in Build are quick estimates, within 10% on the examples.
+- It is for early design. Heat, radiation, structure and interference are left out.
+- About
+- Test a satellite idea before you buy hardware. Free and open source.
+- It is an independent project built on
+- Basilisk
+- Pyodide
+- See the code on GitHub
+
+## api.ts
+
+- The engine answered with error …
+- The engine did not answer. Is it still running?
+- The simulation stopped
+- This file could not be read. It should be a saved design, as YAML or JSON.
+- This file is not a satellite design.
+- That design is no longer saved here.
+
+## engine.ts
+
+- The simulator could not start here: …. Reload the page to try again.
+- this browser may be too old
+- GET
+
+## engine.worker.ts
+
+- the simulator’s files could not be reached
+- the simulator’s files could not be downloaded
+- …pyodide.mjs
+- IDBRequest
+- GET
+
+## build/BuildPage.tsx
+
+- … | Armaan's Basilisk
+- Design a small satellite and see if it would work.
+- Other examples
+- Name of this design
+- Satellite
+- Changed from the
+- Undo my changes
+- How many settings to show
+- Simple
+- Advanced
+- View this satellite
+- Getting the simulator, …%
+- Flying it, …%
+- Opening the view
+
+## build/SimpleForm.tsx
+
+- Orbit
+- Body
+- Solar panels
+- Pointing
+- Power
+- Payload
+- Radio
+- Places
+- Custom, set in Advanced
+- The sides only fit about … m². Choose wings for more.
+- Large for this body, and hard to fold for launch.
+- All the time
+- In sunlight
+- Over a ground station
+- Over a target
+- Altitude
+- Higher means longer contacts and more years up.
+- Air drag would bring it down after about ….
+- Orbit type
+- Inclination.
+- Decides where it passes, and when.
+- Local time it passes over
+- LTAN.
+- At 6:00 or 18:00 it hardly sees shadow.
+- Angle to the equator
+- It passes over latitudes up to this.
+- Size
+- 1U is a 10 cm cube. Brings its usual mass, panels and battery.
+- Mass
+- With everything on board.
+- Very light for this size.
+- Layout
+- On the body
+- One wing
+- Two wings
+- Four wings
+- Total area
+- All panels together.
+- Cell type
+- Panel efficiency.
+- They turn 18%, 28% or 30% of sunlight into power.
+- Silicon
+- High efficiency
+- Best available
+- Normally faces
+- Attitude mode.
+- The Sun gives the most power. It still turns to targets and stations.
+- The Sun
+- The Earth
+- Nothing: it tumbles
+- Battery size
+- Runs the satellite in shadow.
+- Always-on power
+- Computer, receiver, heaters.
+- Also on board:
+- Change in Advanced
+- Payloads
+- Payload type
+- What it is for. Brings typical power and data.
+- None
+- Mounted on
+- Only the laser’s power and aim are simulated.
+- Power while running
+- Data it makes
+- While it is running.
+- Runs
+- Radio type
+- Frequency band.
+- Higher bands are faster but need better aim.
+- Download speed
+- While a station is in view.
+- Fast for …. Few small satellites pass ….
+- Power while sending
+- Storage
+- Holds data until the next contact.
+
+## build/AdvancedForm.tsx
+
+- what it was
+- The side aimed at stations
+- Not set
+- Not a payload
+- All of them
+- Yes
+- The first one
+- No stations yet
+- Another direction
+- To the front
+- To the left
+- To the top
+- About front
+- About left
+- About top
+- Front to back
+- Side to side
+- Top to bottom
+- Use the usual size
+- From size and mass
+- Work it out
+- Cross terms are kept.
+- The usual range is … to ……
+- Put this first
+- Remove
+- Fine detail
+- Needs a change
+- Close all
+- Open all
+
+## build/Readouts.tsx
+
+- Good
+- Tight
+- Not enough
+- Quick estimate
+- No estimate yet
+- Power
+- Battery
+- Daily data
+- Mass
+- of status data made
+- … made, … used…
+- Runs flat
+- Falls to …
+- Not used
+- Lasts …
+- Within the first … hours
+- Your limit is …
+- No shadow all year
+- in shadow. The longest all year is … min
+- Falls behind
+- … too much
+- Storage fills up
+- … spare
+- … lost a day between contacts
+- … …, … can be sent
+- None
+- Nothing makes data
+- Too heavy
+- … kg
+- Usual limit: … kg
+- No usual limit
+
+## build/SatelliteView.tsx
+
+- Drawing of …
+- This browser cannot show 3D graphics. Everything else works.
+
+## ui/PlacePicker.tsx
+
+- What to place on the map
+- Ground stations (…)
+- Targets (…)
+- Map of …
+- Remove …
+- Add a ground station
+- Add a target
+- Add a station
+
+## ui/controls.tsx
+
+- “…” cannot be used here, so it stays at ….
+- Close
+
+## model/defaults.ts
+
+- About 50 kg
+- About 100 kg
+- About 200 kg
+- Standard silicon
+- High efficiency
+- Best available
+- Camera
+- Radar
+- Radio
+- Laser link
+- Sensor
+- UHF
+- S-band
+- X-band
+- Same time each day
+- Like the space station
+- Over the poles
+- Custom angle
+
+## model/simple.ts
+
+- … panel
+- computer and radio receiver
+- Paste both lines.
+- Line … should start with … and have 69 characters. It has ….
+- Line … has a typing error (check digit).
+- The two lines are about different satellites.
+- Something runs over targets. Add one.
+- This orbit type only works below about … km.
+- Below 150 km the air is too thick to stay in orbit.
+- Two power users are called "…". Rename one.
+- Two places are called "…". Rename one.
+- Two panels are called "…". Rename one.
+- The orbit needs an altitude.
+- Its lowest point is …
+- That position is … km from the centre of the Earth, which is not in space. Is it in metres?
+- The name "transmitter" belongs to the radio.
+- It turns to the same thing twice.
+- It turns to targets. Add one.
+- It turns to ground stations. Add one.
+- Reaction wheels need a time step of 1 s or less.
+- Too many time steps. Fly shorter, or use longer steps.
+- No real object turns like this. The two smaller numbers must add up to the largest or more.
+- One of these ends before it starts.
+- A random run setting is not filled in.
+- The two settings to step through must be different.
+- It follows a ground station. Add one.
+
+## model/advanced.ts
+
+- Orbit
+- Body
+- Solar panels
+- Pointing
+- Power
+- Payload
+- Radio
+- Places
+- Things that go wrong
+- Simulation settings
+- Not set
+- Slanted
+- Add a panel
+- No panels.
+- … m², faces …
+- Add a turn
+- It never turns away.
+- Aims its … side, within …°
+- Add a power user
+- Nothing yet.
+- Add a payload
+- No payload.
+- Add a speed
+- Needs … dB
+- Add a failure
+- Nothing goes wrong.
+- ……from … h…
+- Add one
+- Usual errors are used.
+- Typical error …
+- From … to …
+- Add a setting
+- What uses power
+- Turns to
+- Speeds it can use
+- Ground stations
+- Targets
+- What varies
+- Step through values
+- EME2000
+- Copied from …
+- Copied from a satellite
+- From a position and a speed
+- … km, passes over at … each day
+- … km from the Earth's centre
+- … km
+- …° to the equator
+- … kg
+- None
+- panels on the body
+- …, … of them …
+- faces the Sun
+- faces the Earth
+- fixed against the stars
+- … battery
+- … always on
+- … more at times
+- Not used
+- speed from signal strength
+- … storage
+- Nothing
+- … things
+- air drag on
+- air drag off
+
+## model/verdict.ts
+
+- The battery runs flat after ….
+- The battery runs flat.
+- It needs … more than the panels deliver.
+- The panels make enough on average, but the battery is too small for the dark.
+- The battery falls to ….
+- Your limit is ….
+- The battery is slowly draining.
+- It needs … more than the panels deliver, and runs flat in about ….
+- Data is being thrown away.
+- The storage fills up and … a day is lost.
+- Your data is piling up.
+- It collects … a day but can only send down ….
+- The … cannot be aimed.
+- The satellite tumbles freely, so this result counts on luck.
+- The … never runs.
+- It runs over ground stations, but never while one is in reach.
+- Its conditions are never met.
+- It only passes its targets in the dark.
+- It never passes close enough to a target.
+- It can never talk to the ground.
+- No station ever sees it well enough.
+- There is no ground station.
+- It goes … without contact.
+- That is long if something breaks.
+- It falls back to Earth after ….
+- The mission is planned for ….
+- It stays up …….
+- US rules want it down within five years of its last day.
+- This design works.
+- Data is the tightest part. It makes … a day and can send down ….
+- The battery is the tightest part. It never falls below …, and the limit is ….
+- Contact is the tightest part. The longest wait is ….
+- Power is the tightest part, with … to spare…
+- No single change was enough.
+- It did so in … of … test runs.
+- would keep it running
+- would keep it up
+- would bring it down
+- would fix that
+- would clear it
+- About … m² of panels, up from … m², ….
+- Two panel wings with … m² of cells ….
+- Cutting the … from … to … ….
+- … … battery, up from …, ….
+- A download speed of about …, up from …, ….
+- One more ground station at … ….
+- Cutting the …’s data from … to … ….
+- … of storage, up from …, ….
+- Flying at … km instead of … km ….
+- Flying without ….
+- Flying without the … station.
+- Bigger panels
+- Panel wings
+- Less power use
+- Bigger battery
+- Faster radio
+- Extra station
+- Less data
+- More storage
+- New altitude
+- Controlled turning
+- With the fix
+- A panel fails
+- A station fails
+- Time without power
+- Panels deliver
+- It needs
+- Targets reached
+- … of …
+- Power to spare
+- Usual lowest charge
+- …… a day
+- Data sent down a day
+- Contact a day
+- Longest wait for contact
+- Worked in … of … runs with small changes.
+
+## model/findings.ts
+
+- No. It is empty after … and off for … of the flight.
+- Not safely. It falls to …, below the … limit.
+- Not for long. It uses more than it gets back.
+- Yes. After the first orbits it stays above …. The deepest dip (depth of discharge) is ….
+- spare, battery full
+- lost in wiring and charging
+- The panels make … on average, …
+- No. … is lost because the storage fills up.
+- Not all of it. … is still on board at the end, … of the storage.
+- Yes. It makes … a day and could send ….
+- Never.
+- About … a day, for … in total. The longest wait is ….
+- , enough to send … a day
+- One more station helps most at …: … more minutes a day….
+- the charge it starts with
+- the orbit’s direction
+- the orbit’s tilt
+- where in the orbit it starts
+- the local time it passes over
+- the start date
+- how much data it makes
+- A typical run was …
+- : c.about === 'power' ? fmtPower(-mid) :
+- The result depends most on ….
+- It … in all … test runs.……
+- It worked in … of … test runs, so the true rate is likely … to ….
+- Passes over at … instead
+- Orbit … km too …
+- Starts …
+- Panel
+- Loses …
+- Loses the … station
+- Nominal
+- As designed
+- Safe mode, tumbling
+- Tumbles out of control, only the basics on
+- End of life
+- Worn panels and battery…
+- Battery recovers
+- the battery does not recover
+- Battery stays above the alarm
+- the battery falls below its limit
+- Power margin
+- it uses more power than it makes
+- Data gets down
+- data is left behind
+- Dips low, then recovers
+- Fine
+- About …, without an engine.
+- … That is shorter than the planned ….
+- … Its engine will bring it down in time for the US rule.
+- US rules allow … years: … at work and 5 to come down.
+- … That is too long. …
+
+## three/buildScene.ts
+
+- Sun
+- Earth
+- … cm
+
+## view/ViewPage.tsx
+
+- Back to Build
+- Opening the flight…
+- … | Armaan's Basilisk
+- Result
+- Working out the verdict…
+- Testing fixes…
+- Only the laser’s power and aim are simulated.
+- Flown in your browser, on a copy of Basilisk.
+- Test runs: …
+- What if
+- As designed
+- View
+- Whole orbit
+- Close up
+- More detail
+
+## view/Globe.tsx
+
+- … million
+- Receiving …
+- The satellite is in view
+- Next pass in …
+- No more passes
+- … received so far
+- In view now
+- Next in view in …
+- Not in view again
+- Too dark then
+- Satellite drawn … times larger than life
+- Satellite at its true size
+- Its antenna faces the station
+- Its antenna points …° away from the station
+- … flying around the Earth
+- This browser cannot show 3D graphics. The full result is in the text and graphs.
+
+## view/Layers.tsx
+
+- Data
+- … to …
+- Not sending
+- Solar power
+- In shadow, 0 W
+- Panels make …
+- Battery
+- Everything is switched off
+- Camera view
+- Payload view
+- The … is on
+- The … is off
+- Earth’s shadow
+- In shadow for … more
+- Next shadow in …
+- No more shadow
+
+## view/TimeBar.tsx
+
+- Day …, …:…
+- Pause
+- Play
+- Time in the mission
+- Speed
+- Real time
+- …× speed
+
+## view/Detail.tsx
+
+- Time shown
+- Whole flight
+- One day
+- Three orbits
+- …, … min, up to …° high…
+- waiting on board
+- Still working…
+- Not available.
+- Lowest: …
+- Usual lowest: …
+- Showing:
+- Will the battery last?
+- Battery charge over time
+- Your limit, …
+- Shaded bands: in Earth’s shadow.
+- Where does the power go?
+- Average use
+- Average power
+- Made and used
+- Power made and used
+- Does the data get down?
+- Collected and sent
+- Data collected and sent
+- Waiting on board
+- Data in storage
+- Full at …
+- When can we talk to it?
+- What could go wrong?
+- Room left for data a day, every test run
+- Power to spare, every test run
+- Lowest charge above the limit, every test run
+- Outcome of every test run
+- Each run changes the parts a little and starts elsewhere in the orbit.
+- How long will it stay up?
+- Air drag is too weak here to tell.
+- … … harder cases are fine
+- …… of … harder cases go wrong
+- Case
+- What happens
+- Lowest charge
+- Power to spare
+- Show fewer
+- Show all …
+- Altitude over … years
+- US limit,
+- After
+- … km
+- Can I trust this?
+- For early design, yes. Check real hardware before you buy.
+- Checked
+- Orbits, shadow, contacts and pointing match published results and other software.
+- Simplified
+- The battery is a plain store of energy. Panels only age if you ask. Air density can be off by a factor of two.
+- Left out
+- Heat, radiation, parts shading each other, radio interference and station booking.
+- Your browser flew this on a copy of Basilisk’s models. On the five examples the two agree within 1%.
+- Every model
+- this app’s own rules
+- Validation report
+- Every number over time
+- CSV
+- For Cesium
+- CZML
+- Orbit
+- CCSDS OEM
+- Pointing
+- CCSDS AEM
+- For STK
+- Downloads
+- The design
+- YAML
+- Summary
+- JSON
+- These saved files have one row every
+
+## view/Chart.tsx
+
+- Contacts: …
+
+## view/Engineering.tsx
+
+- Battery power, in and out
+- Power from each panel
+- Power lost, and power not given
+- Aimed side: angle to Sun and Earth
+- to the Sun
+- Turn rate
+- Altitude
+- … km
+- Sun angle to the orbit (beta angle)
+- Download speed
+- Radio link margin
+- … dB
+- Data lost
+- Wheel speed
+- … rpm
+- All engineering data
+- The graphs show the original design.
+- The data could not be loaded.
+- Loading…
+- Time in shadow
+- Starts
+- Lasts, min
+- Summary
+- Value
+- Result
+- MB a day
+- Length of the flight, h
+- One orbit, min
+- Lowest charge
+- Lowest charge happens at, s
+- Charge at the end
+- Usual lowest charge
+- Usual lowest charge happens at, s
+- Deepest dip (depth of discharge)
+- Longest shadow, min
+- Share of time in shadow
+- Share of time sending
+- Average lost in wiring and charging, W
+- Average lost, only power that was used, W
+- Average turned away by a full battery, W
+- Average delivered after losses, W
+- Average made, W
+- Average used, W
+- Average not given, W
+- Average to spare, W
+- Fell below your limit
+- Contacts
+- Station
+- Highest
+- Data sent
+- Passes over targets
+- Target
+
+## view/result.ts
+
+- browser stand-in
+- Promise
+- This result could not be loaded. Check your connection.
+- …….json
+- This flight is no longer kept here. Go back to Build to fly it again.
+
+## Advanced settings (settings.json)
+
+- **Name of this design** (Scenario name): Also names its files.
+- **Notes** (Description): For you.
+- **File format** (Schema version): Set by the app.
+- **Orbit given by** (Orbit type): Pick what you know.
+  - Same local time each day
+  - Fixed angle to the equator
+  - Copy a real satellite (TLE)
+  - From a position and speed
+- **Altitude** (Circular altitude): Higher means longer contacts and more years up.
+- **Local time it passes over** (LTAN): At 6:00 or 18:00 it hardly sees shadow.
+- **Starting point** (True anomaly): Where it begins.
+- **Altitude** (Circular altitude): The average distance replaces it.
+- **Angle to the equator** (Inclination): It passes over latitudes up to this.
+- **Direction of the orbit** (RAAN): Changes how much sunlight it gets.
+- **How stretched it is** (Eccentricity): 0 is a circle.
+- **Average distance from Earth's centre** (Semi-major axis): Replaces the altitude.
+- **Where the lowest point is** (Argument of perigee): Only for stretched orbits.
+- **Starting point** (True anomaly): Where it begins.
+- **First line** (TLE line 1): From CelesTrak or Space-Track.
+- **Second line** (TLE line 2): Starts with 2.
+- **Satellite's name** (TLE name line): For you.
+- **Source of the lines** (TLE note): Later days drift from published predictions.
+- **Time measured (UTC)** (State epoch): The flight starts here.
+- **Position** (Position vector): From the centre of the Earth.
+- **Speed** (Velocity vector): Along the same three axes.
+- **Axes** (Reference frame): Launch companies mostly use the turning ones.
+  - Turning with the Earth (ECEF)
+  - Fixed to the stars (J2000)
+- **Size** (Form factor): Brings its usual mass, panels and battery.
+  - 1U
+  - 3U
+  - 6U
+  - 12U
+  - 16U
+  - About 50 kg
+  - About 100 kg
+  - About 200 kg
+  - Custom
+- **Mass** (Launch mass): Heavier ones fall back more slowly.
+- **Satellite name** (Spacecraft name): Shown in View.
+- **Size of the body** (Body dimensions): With the panels folded.
+- **Resistance to turning** (Inertia tensor, diagonal): Assumes a solid block.
+- **Area** (Panel area): Covered with cells.
+- **Sunlight turned into power** (Cell efficiency): Good space cells reach 30%.
+- **Faces** (Panel normal): The side it looks out from.
+- **Fixed to** (Panel mounting): Changes the drawing only.
+  - Work it out
+  - The body
+  - A fold-out wing
+- **Name** (Panel name): Used in graphs and failures.
+- **Ageing included** (End-of-life efficiency flag): Tick if the numbers are for the last day.
+- **Normally faces** (Attitude mode): The Sun gives the most power.
+  - The Sun
+  - The Earth
+  - One ground station
+  - A fixed direction in space
+  - Nothing, it tumbles
+- **With this side** (Pointing axis): This side is turned towards it.
+- **Station it follows** (Tracked station): Any from your list.
+- **Spin at the start** (Initial body rates): A few °/s is common after launch.
+- **Turn to** (Pointing rule trigger): The first rule wins.
+  - A target
+  - A ground station
+- **Side to aim** (Aimed axis): Where the camera or antenna is.
+- **Close enough** (Pointing tolerance): Cameras stay off outside it.
+- **Fastest turn** (Slew rate limit): Towards a target or station.
+- **Side that leads** (Secondary axis along velocity): Faces the direction of flight.
+- **Fixed direction** (Attitude as MRP σ_BN): Orientation against the stars.
+- **Orientation at the start** (Initial attitude as MRP σ_BN): Which way up it is.
+- **How it turns** (Attitude control): Wheels show real errors, slowly.
+  - Perfect pointing
+  - Three reaction wheels
+- **Wheel strength** (Maximum wheel torque): How hard it can push.
+- **Wheel capacity** (Maximum wheel momentum): How much spin it can store.
+- **Power per wheel** (Idle wheel power): Used all the time.
+- **How firmly it corrects** (MRP feedback gain K): Too high and it overshoots.
+- **How much it damps** (Rate feedback gain P): Stops it swinging back and forth.
+- **Battery size** (Battery capacity): Runs the satellite in shadow.
+- **Name** (Load name): What uses the power.
+- **Power** (Load power): Drawn while it is on.
+- **When it runs** (Duty condition): What switches it on.
+  - All the time
+  - In sunlight
+  - In the Earth's shadow
+  - Over a station
+  - Over a target
+  - Never
+- **Switch off below** (Load-shedding threshold): Back on 5 points higher. 0% means never.
+- **Charge at the start** (Initial state of charge): How full the battery is.
+- **Lowest charge you accept** (State-of-charge alarm): Below this, the flight failed.
+- **Kept in the wiring** (Array-to-bus efficiency): Textbook value 85%.
+- **Kept while charging** (Charge efficiency): Textbook value 87.5%.
+- **Kept while draining** (Discharge efficiency): Textbook value 87.5%.
+- **Type** (Payload type): Changes only the drawing.
+  - Camera
+  - Radar
+  - Radio
+  - Laser link
+  - Sensor
+- **Mounted on** (Payload boresight): The side it looks out of.
+- **Data it makes** (Payload data rate): While it is on.
+- **Send data down** (Downlink): Tracks data made, stored and sent.
+- **Radio type** (Frequency band): Sets the antenna and its beam.
+  - UHF
+  - S-band
+  - X-band
+- **Download speed** (Net downlink rate): While a station is in reach.
+- **Power while sending** (Transmitter DC power): Electricity drawn.
+- **Storage** (Onboard storage): When full, new data is lost.
+- **Antenna side** (Antenna axis): Where it is drawn.
+- **Stations used** (Downlink stations): Untick one to leave it out.
+- **Health data** (Housekeeping telemetry rate): Temperatures and logs, all the time.
+- **Data on board at the start** (Initial storage): Already waiting to be sent.
+- **Stop sending below** (Transmit inhibit threshold): Protects the battery.
+- **Time lost per contact** (Acquisition time): The radios have to find each other.
+- **Speed from signal strength** (RF link budget): Then speed changes with distance.
+- **Frequency** (Carrier frequency): The one you have a licence for.
+- **Power into the antenna** (RF output power): Less than the electricity it draws.
+- **Loss in the cable** (Transmit line loss): From radio to antenna.
+- **Antenna focus** (Peak transmit gain): Higher is stronger and narrower.
+- **Antenna side** (Antenna boresight): It sends straight out.
+- **Width of the beam** (Half-power beamwidth): Blank ignores where it points.
+- **Fixed aiming loss** (Transmit pointing loss): Used when the beam width is blank.
+- **Loss from wave direction** (Polarisation loss): When antennas do not match.
+- **Loss in the air** (Atmospheric loss): Blank works it out.
+- **Loss in the upper air** (Ionospheric loss): Matters mostly at UHF.
+- **Loss from rain** (Rain loss): Matters mostly at X-band and above.
+- **Other losses** (Other losses): Ground antenna aiming, for example.
+- **How well stations hear** (Station G/T): Bigger dishes score higher.
+- **Loss in the modem** (Implementation loss): Real modems fall short of theory.
+- **Safety margin** (Required link margin): Extra signal it waits for.
+- **Useful share of data** (Protocol efficiency): The rest is addressing and repeats.
+- **Channel width** (Occupied bandwidth): Only for checking legal limits.
+- **Speed** (Information bit rate): The fastest that works is used.
+- **Signal it needs** (Required Eb/N0): Faster speeds need more.
+- **Station** (Station name): Where it sends its data.
+- **Latitude** (Geodetic latitude): North is positive.
+- **Longitude** (Longitude): East is positive.
+- **Height above the sea** (Altitude): A small effect.
+- **Lowest usable angle** (Elevation mask): Angle above the horizon.
+- **How well it hears** (Station G/T): Only for signal strength.
+- **Target** (Target name): A place the payload works over.
+- **Latitude** (Geodetic latitude): North is positive.
+- **Longitude** (Longitude): East is positive.
+- **Height above the sea** (Altitude): A small effect.
+- **Lowest usable angle** (Elevation mask): Above the target’s horizon.
+- **Sun at least this high** (Minimum Sun elevation): Cameras need daylight.
+- **What goes wrong** (Failure type): Only what is listed fails.
+  - A solar panel stops working
+  - A solar panel gets weaker
+  - The battery holds less
+  - Something is stuck on
+  - Something stops working
+  - A ground station is offline
+  - The transmitter fails
+- **Which one** (Failed item): Pick one, or all of them.
+- **From** (Failure start): Hours after the start.
+- **Until** (Failure end): Blank means for good.
+- **How much is lost** (Degradation fraction): Of its power or size.
+- **Flight length** (Duration): Two days shows most problems.
+- **Start date (UTC)** (Epoch): The season changes the shadow.
+- **Include air drag** (Atmospheric drag): Thin air lowers the orbit.
+- **Time step** (Integration step): Smaller is more exact and slower.
+- **Save every** (Output step): Blank matches the time step.
+- **Earth's gravity** (Gravity model): The equator’s bulge matters most.
+  - A perfect sphere
+  - With the equator's bulge (J2)
+  - Full map (GGM03S)
+- **Detail of the map** (Harmonic degree and order): Higher is finer and slower.
+- **Include the Sun's pull** (Solar third-body gravity): A small effect.
+- **Include the Moon's pull** (Lunar third-body gravity): A small effect.
+- **Area facing the air** (Drag area): Sets how fast the orbit falls.
+- **Drag coefficient** (Drag coefficient Cd): 2.2 is usual.
+- **Random test runs** (Monte Carlo runs): More gives a surer answer.
+- **Random seed** (Monte Carlo seed): The same seed repeats the runs.
+- **What varies** (Dispersed parameter): One setting per line.
+- **Shape** (Distribution): How the values are spread.
+  - Mostly near the middle
+  - Evenly between two values
+- **Middle** (Mean): Blank uses your design.
+- **Typical error** (Standard deviation): Two thirds of runs fall within it.
+- **Lowest** (Lower bound): No run goes below this.
+- **Highest** (Upper bound): No run goes above this.
+- **Setting to step through** (Sweep parameter): Used by the command line only.
+- **Values to try** (Sweep values): Separated by commas.
+- **Planned mission length** (Primary mission duration): The five-year rule starts after it.
+- **Comes down by thruster** (Propulsive disposal): Otherwise air drag does it.
+- **Can dodge objects** (Collision avoidance capability): Some licences above 600 km need it.
+- **Smallest side, folded** (Smallest dimension, stowed): Under 10 cm is hard to track.
+- **Satellites in the licence** (Satellites in application): The simple US process covers 10.
+- **Area facing the air, at the end** (Disposal drag area): Blank uses the area above.
+
+## Demos
+
+- **6U Earth imager**: Photographs a dozen cities by day, more than its radio can send. Illustrative numbers.
+- **Starlink-style satellite**: Size and orbit from SpaceX's Starlink V1.5. The power numbers are our guess.
+- **3U tumbling after launch**: Just released and spinning. Can it stay alive until someone takes control? Illustrative numbers.
+- **100 kg radar satellite**: Runs its radar over the whole daylight side, more than its panels can feed. Illustrative numbers.
+- **3U with a flat battery**: A radio relay that is always on, with cells on its body only. Illustrative numbers.

@@ -447,7 +447,14 @@ def build(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int = 0) -
         if att.plan:
             plan = add_plan(pred.attRefOutMsg, step_s)
         scObj.attRefInMsg.subscribeTo((plan or pred).attRefOutMsg)
-        keep.append(pred)
+        site = None
+        if att.mode == "ground_station_tracking":
+            g = sc.ground_stations[idx]
+            site = site_in_basilisk_frame(g.lat_deg, g.lon_deg, g.alt_m, earth_offset)
+        first = _make_first_attitude(att, p_hat, BcB if att.mode == "nadir_pointing" else None, orbit, earthMsg, sunMsg, site,
+                                     (plan or pred).attRefOutMsg)
+        sim.AddModelToTask(task, first, 150)  # after the planets, before the spacecraft
+        keep += [pred, first]
         meta["attitude_model"] = "ideal (prescribed) attitude: the body follows the guidance law exactly"
     elif ref_msg is not None:
         if att.plan:
@@ -625,6 +632,8 @@ def _make_ref_predictor(ref_msg, step_s, use_rate=False):
     """Basilisk Python module: attitude reference propagated forward by one integration step."""
     from Basilisk.architecture import messaging, sysModel
 
+    from .pointing import rotation_vector
+
     def mrp_to_dcm(q):
         q = np.asarray(q, float)
         s2 = q @ q
@@ -664,13 +673,69 @@ def _make_ref_predictor(ref_msg, step_s, use_rate=False):
             self.prev = C
             out = messaging.AttRefMsgPayload()
             out.sigma_RN = list(_dcm_to_mrp(Cn))
-            out.omega_RN_N = list(r.omega_RN_N)
-            out.domega_RN_N = list(r.domega_RN_N)
+            if use_rate:
+                out.omega_RN_N, out.domega_RN_N = list(r.omega_RN_N), list(r.domega_RN_N)
+            else:
+                # locationPointing derives its rate from the body's own rate, which here is the rate it asked for a step
+                # ago: whatever it got wrong on the first step would stay for good. Use the turn actually made.
+                out.omega_RN_N = list(rotation_vector(C, Cn) / step_s)
             self.attRefOutMsg.write(out, CurrentSimNanos, self.moduleID)
 
     m = RefPredictor()
     m.inMsg.subscribeTo(ref_msg)
     return m
+
+
+def _make_first_attitude(att, p_hat, BcB, orbit, earth_msg, sun_msg, site, out_msg):
+    """Basilisk Python module: writes the attitude at the first instant, which the guidance law only knows one step later.
+    Without it the satellite would spend its first step in an arbitrary attitude."""
+    from Basilisk.architecture import messaging, sysModel
+
+    r, v = np.array(orbit.r_N, float), np.array(orbit.v_N, float)
+
+    class FirstAttitude(sysModel.SysModel):
+        def __init__(self):
+            super().__init__()
+            self.ModelTag = "firstAttitude"
+            self.earthIn, self.sunIn = messaging.SpicePlanetStateMsgReader(), messaging.SpicePlanetStateMsgReader()
+            self.done = False
+
+        def Reset(self, CurrentSimNanos):
+            self.done = False
+
+        def UpdateState(self, CurrentSimNanos):
+            if self.done:
+                return
+            self.done = True
+            out = messaging.AttRefMsgPayload()
+            if att.mode == "inertial":
+                out.sigma_RN = list(att.inertial_mrp)
+            elif att.mode == "nadir_pointing":
+                h = np.cross(r, v)
+                x, z = _unit(r), _unit(h)
+                out.sigma_RN = list(_dcm_to_mrp(BcB.T @ np.vstack([x, np.cross(z, x), z])))
+                out.omega_RN_N = list(h / (r @ r))
+            else:
+                earth = self.earthIn()
+                to = np.array(self.sunIn().PositionVector, float) if site is None else (
+                    np.array(earth.PositionVector, float) + np.array(earth.J20002Pfix, float).reshape(3, 3).T @ np.asarray(site, float))
+                out.sigma_RN = list(_dcm_to_mrp(_shortest_turn(p_hat, _unit(to - r))))
+            out_msg.write(out, CurrentSimNanos, self.moduleID)
+
+    m = FirstAttitude()
+    m.earthIn.subscribeTo(earth_msg)
+    m.sunIn.subscribeTo(sun_msg)
+    return m
+
+
+def _shortest_turn(a_B, a_N):
+    """[BN] that puts body axis a_B along a_N by the shortest turn from the inertial axes."""
+    c, w = float(np.dot(a_N, a_B)), np.cross(a_N, a_B)
+    if c < -1 + 1e-9:  # half a turn about any axis at right angles
+        k = _unit(np.cross(a_B, [1.0, 0, 0] if abs(a_B[0]) < 0.9 else [0, 1.0, 0]))
+        return 2 * np.outer(k, k) - np.eye(3)
+    K = np.array([[0, -w[2], w[1]], [w[2], 0, -w[0]], [-w[1], w[0], 0]])
+    return np.eye(3) + K + K @ K / (1 + c)
 
 
 def loss_W(gen, con, ls):
@@ -767,9 +832,19 @@ def _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step
     st_geo = [(vertical_tilt_rad(g.lat_deg, g.alt_m), math.radians(g.min_elevation_deg)) for g in sc.ground_stations]
     tg_geo = [(vertical_tilt_rad(g.lat_deg, g.alt_m), math.radians(g.min_elevation_deg)) for g in sc.targets]
 
-    def visible(msg, geo):
-        """Geodetic elevation above the mask (same test the pass table uses)."""
+    not_before: dict = {}  # site -> the earliest time it could come into view
+
+    def visible(msg, geo, t):
+        """Geodetic elevation above the mask (same test the pass table uses). A satellite below the horizon by a height h needs
+        at least h / speed to rise above it. No orbit around the Earth is faster than 11.2 km/s, so until then nothing is read."""
+        if t < not_before.get(id(msg), -1.0):
+            return False
         a = msg()
+        if a.elevation < geo[1] - abs(geo[0]) - 1e-6:  # the tilt between the two verticals cannot lift it above the mask
+            if geo[1] >= 0 and a.slantRange > 0:
+                below = -a.slantRange * (math.sin(a.elevation) + abs(geo[0]) + 1e-3)
+                not_before[id(msg)] = t + below / (11300.0 + 7.3e-5 * a.slantRange) - 2 * step_s
+            return False
         return math.asin(max(-1.0, min(1.0, math.cos(geo[0]) * math.sin(a.elevation)
                                        + math.sin(geo[0]) * math.cos(a.elevation) * math.cos(a.azimuth)))) >= geo[1]
 
@@ -787,6 +862,7 @@ def _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step
             self.panelMsgs = []
             self.txMsg = None
             self.shed = [False] * len(sinks)
+            self.said: dict = {}
             self.storage_kbit = comms.initial_storage_MB * 8000.0
             self.cap_kbit = comms.storage_capacity_MB * 8000.0
             self.gen_kbit = 0.0
@@ -836,6 +912,9 @@ def _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step
             return float(up @ s) >= math.sin(math.radians(lim)) * math.sqrt(float(up @ up) * float(s @ s))
 
         def _write(self, msg, on, t):
+            if self.said.get(id(msg)) == on:  # a message keeps its value until it is written again
+                return
+            self.said[id(msg)] = on
             pl = messaging.DeviceStatusMsgPayload()
             pl.deviceStatus = 1 if on else 0
             msg.write(pl, t, self.moduleID)
@@ -850,11 +929,11 @@ def _make_scheduler(sc, sinks, panels, tx_sink, bat, ecl, gs_objs, tg_objs, step
             act = [f for f in failures if _active(f, t_h)]
             out_st = {f.target for f in act if f.type == "station_outage"}
             all_out = any(f.type == "station_outage" and not f.target for f in act)
-            st_acc = [visible(m, st_geo[i]) and not all_out and st_names[i] not in out_st
+            st_acc = [visible(m, st_geo[i], t_s) and not all_out and st_names[i] not in out_st
                       for i, m in enumerate(self.accInMsgs)]
             in_pass = any(st_acc)
             on_tgt = tuple(i for i, m in enumerate(self.tgtInMsgs)
-                           if visible(m, tg_geo[i]) and self._lit(i) and self._aimed("target_access", i, self.tgStateMsgs))
+                           if visible(m, tg_geo[i], t_s) and self._lit(i) and self._aimed("target_access", i, self.tgStateMsgs))
             over_tgt = bool(on_tgt)
             on_st = tuple(i for i, ok in enumerate(st_acc) if ok and self._aimed("ground_pass", i, self.gsInMsgs))
             if self.batInMsg.isWritten():

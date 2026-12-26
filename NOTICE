@@ -11,9 +11,14 @@ This software uses the following third-party components:
   Please cite: P. W. Kenneally, S. Piggott, H. Schaub, "Basilisk: A Flexible, Scalable and Modular
   Astrodynamics Simulation Framework", Journal of Aerospace Information Systems 17(9):496-507, 2020,
   doi:10.2514/1.I010762.
-* CesiumJS, Apache License 2.0, Copyright Cesium GS, Inc. and contributors. Includes Natural Earth II imagery
-  (public domain).
-* Plotly.js, MIT License. React, MIT License. js-yaml, MIT License.
+  The online demo ships four of its plain-Python utility files (macros, orbitalMotion, RigidBodyKinematics, tleHandling)
+  with their licence, inside engine/engine.zip.
+* sgp4 (Brandon Rhodes), MIT License. Its Python files are in engine/engine.zip too.
+* Pyodide 314.0.8, MPL 2.0, unmodified, with numpy (BSD), pydantic (MIT) and PyYAML (MIT). The website ships them in engine/ to
+  run Python in the visitor's browser. engine/LICENSES.txt lists every part and where its source is.
+* Three.js, MIT License. Copyright three.js authors.
+* Coastlines from Natural Earth, public domain.
+* React, MIT License. js-yaml, MIT License.
 * FastAPI, Starlette, Pydantic, Uvicorn, PyYAML, NumPy: MIT/BSD licences.
 * Skyfield (validation only), MIT License, with JPL DE421 ephemeris.
 * Two-line element sets are fetched on request from CelesTrak (https://celestrak.org).

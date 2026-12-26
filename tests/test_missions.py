@@ -368,4 +368,4 @@ def test_more_satellites_never_wait_longer():
     assert by[1, 4]["average_wait_h"] < by[1, 2]["average_wait_h"] < by[1, 1]["average_wait_h"]
     assert r["pick"]["satellites"] == min(x["satellites"] for x in r["layouts"] if x["longest_gap_h"] <= 30)
     with pytest.raises(ValueError, match="target"):
-        size_constellation(Scenario.model_validate(example("01_pulse_a_like_3u_sso")), ConstellationOptions())
+        size_constellation(Scenario.model_validate(example("01_3u_laser_sso")), ConstellationOptions())

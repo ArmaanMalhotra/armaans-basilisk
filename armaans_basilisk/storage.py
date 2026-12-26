@@ -113,6 +113,18 @@ def load_run_meta(rid: str) -> dict:
     return json.loads((home() / "runs" / _safe(rid) / "result.json").read_text())
 
 
+def save_study(rid: str, data: dict) -> None:
+    f = home() / "runs" / _safe(rid) / "study.json"
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, default=float, allow_nan=False))
+    tmp.replace(f)  # a reader never sees half a file
+
+
+def load_study(rid: str) -> dict | None:
+    f = home() / "runs" / _safe(rid) / "study.json"
+    return json.loads(f.read_text()) if f.exists() else None
+
+
 def load_run(rid: str) -> RunResult:
     m = load_run_meta(rid)
     z = np.load(home() / "runs" / _safe(rid) / "series.npz")

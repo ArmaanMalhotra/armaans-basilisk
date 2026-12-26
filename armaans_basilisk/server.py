@@ -6,13 +6,15 @@ import asyncio
 import ipaddress
 import json
 import os
+import signal
+import tempfile
 import threading
 import time
 import traceback
 import urllib.request
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
-from importlib import resources
+from importlib import metadata, resources
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -92,13 +94,28 @@ _jobs: dict[str, dict] = {}
 _jobs_lock = threading.Lock()
 
 
+_stopping = threading.Event()  # set by Ctrl+C, so that work cut short by it is not reported as a fault
+
+
+def _start_worker():
+    from tqdm import tqdm
+
+    signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C reaches every process; the server stops its workers itself
+    tqdm.set_lock(threading.RLock())  # Basilisk's hidden progress bar would leave a lock behind when a worker is stopped
+    if hasattr(os, "nice"):
+        os.nice(5)  # hundreds of flights in the background should not slow down the page or the rest of the computer
+    montecarlo._worker_init()
+
+
 def executor() -> ProcessPoolExecutor:
     """The shared worker pool. A pool whose worker crashed refuses all further work, so it is replaced."""
     global _executor
+    if _stopping.is_set():
+        raise montecarlo.Cancelled
     with _executor_lock:
         if _executor is None or getattr(_executor, "_broken", False):
             n = int(os.environ.get("ARMAANS_BASILISK_WORKERS", max(1, (os.cpu_count() or 2) - 1)))
-            _executor = ProcessPoolExecutor(max_workers=n, initializer=montecarlo._worker_init)
+            _executor = ProcessPoolExecutor(max_workers=n, initializer=_start_worker)
             _executor.shared = True  # Monte Carlo batches leave one worker free on a shared pool
         return _executor
 
@@ -115,7 +132,10 @@ class SimulationError(RuntimeError):
 
 @app.on_event("shutdown")
 def _shutdown():
+    _stopping.set()
     if _executor is not None:
+        for p in list((_executor._processes or {}).values()):  # do not wait for flights nobody will see
+            p.terminate()
         _executor.shutdown(cancel_futures=True)
 
 
@@ -147,19 +167,44 @@ def validation_report() -> dict | None:
     return None
 
 
-def _run_job(scenario_json: dict) -> dict:
+def _note(jid: str) -> Path:
+    """Where a worker process writes how far its run has got."""
+    return Path(tempfile.gettempdir()) / f"armaans-basilisk-{jid}.progress"
+
+
+def _run_job(scenario_json: dict, jid: str | None = None) -> dict:
     """Runs in a worker process: simulate, save, return the run id."""
     from .engine import run_scenario
 
     sc = Scenario.model_validate(scenario_json)
     try:
-        r = run_scenario(sc)
+        r = run_scenario(sc, tick=(lambda x: _note(jid).write_text(f"{x:.3f}")) if jid else None)
     except ValueError:
         raise
     except Exception as e:  # noqa: BLE001
         raise SimulationError(f"{type(e).__name__}: {e}") from None
     rid = storage.save_run(r, trust_labels(sc, validation_report()))
     return {"run_id": rid, "summary": r.summary}
+
+
+def _save_case(scenario_json: dict, case: str) -> dict:
+    """Runs in a worker process: a what-if case, simulated in full and stored like any run."""
+    from . import insight
+
+    got = _run_job(scenario_json)
+    sc = Scenario.model_validate(scenario_json)
+    life = insight.lifetime(sc)
+    return {"run_id": got["run_id"], "problem": insight.problem(sc, got["summary"], life), "lifetime": life}
+
+
+def _numbered(i: int, fn, args: tuple):
+    return i, fn(*args)
+
+
+def _run_all(fn, argsets: list[tuple], progress=None) -> list:
+    """Run fn over the shared pool and return the results in order."""
+    got = montecarlo.run_pool(executor(), _numbered, [(i, fn, a) for i, a in enumerate(argsets)], progress)
+    return [r for _, r in sorted(got, key=lambda x: x[0])]
 
 
 def _first_days_job(scenario_json: dict, options: dict) -> dict:
@@ -194,7 +239,10 @@ def _progress(jid: str, i: int, n: int):
 # ------------------------------------------------------------------------------ meta
 @app.get("/api/health")
 def health():
-    from Basilisk import __version__ as bsk
+    try:
+        bsk = metadata.version("bsk")  # without loading Basilisk, which takes seconds the first time: the page waits for this answer
+    except metadata.PackageNotFoundError:
+        from Basilisk import __version__ as bsk
 
     return {"status": "ok", "app": APP_NAME, "version": __version__, "basilisk_version": bsk, "schema_version": SCHEMA_VERSION,
             "workspace": str(storage.home()), "workers": executor()._max_workers}
@@ -395,7 +443,7 @@ async def start_run(data: Any = Body(...)):
     sc = parse_scenario(data)
     jid = _new_job("run")
     loop = asyncio.get_running_loop()
-    fut = loop.run_in_executor(executor(), _run_job, sc.model_dump(mode="json"))
+    fut = loop.run_in_executor(executor(), _run_job, sc.model_dump(mode="json"), jid)
 
     def done(f):
         try:
@@ -403,6 +451,7 @@ async def start_run(data: Any = Body(...)):
             _update(jid, status="done", progress=1.0, done=1, result_id=res["run_id"])
         except Exception as e:  # noqa: BLE001
             _update(jid, status="error", error=_message(e))
+        _note(jid).unlink(missing_ok=True)
 
     fut.add_done_callback(done)
     return {"job_id": jid}
@@ -572,7 +621,13 @@ def job(jid: str):
         j = _jobs.get(jid)
         if not j:
             raise HTTPException(404)
-        return {**j, "elapsed_s": round(time.time() - j["started"], 2)}
+        out = {**j, "elapsed_s": round(time.time() - j["started"], 2)}
+    if out["kind"] == "run" and out["status"] == "running":
+        try:
+            out["progress"] = float(_note(jid).read_text())
+        except (OSError, ValueError):
+            pass  # not started yet, or being written this moment
+    return out
 
 
 @app.delete("/api/jobs/{jid}")
@@ -616,9 +671,55 @@ def run_series(rid: str, max_points: int = 3000):
 
 
 @app.get("/api/runs/{rid}/viz")
-def run_viz(rid: str, max_points: int = 4000):
-    r = _load(rid)
-    return exports.viz_payload(r, max(200, min(max_points, 20000)))
+def run_viz(rid: str):
+    return exports.viz_payload(_load(rid))
+
+
+_study: dict = {"run": None, "stage": None, "done": 0, "total": 0, "error": None}  # one at a time: the design on screen
+
+
+@app.post("/api/runs/{rid}/study")
+def start_study(rid: str, runs: int | None = None):
+    """Work out the verdict, a tested fix, what-if cases and random runs for a finished run, in the background."""
+    from . import insight
+
+    m = get_run(rid)
+    old = storage.load_study(rid)
+    if (old and old.get("done")) or (_study["run"] == rid and not _study["error"]):
+        return {"ok": True}
+    _study.update(run=rid, stage="fix", done=0, total=1, error=None)
+    sc = Scenario.model_validate(m["scenario"])
+
+    def step(stage, i, n):
+        if _study["run"] != rid:  # another design is on screen now
+            raise montecarlo.Cancelled
+        _study.update(stage=stage, done=i, total=n)
+
+    def work():
+        try:
+            insight.study(sc, m["summary"], _run_all, _save_case, runs, lambda out: storage.save_study(rid, out), step)
+            if _study["run"] == rid:
+                _study.update(run=None, stage=None)
+        except montecarlo.Cancelled:
+            pass
+        except Exception as e:  # noqa: BLE001
+            if _stopping.is_set():
+                return
+            traceback.print_exc()
+            if _study["run"] == rid:
+                _study.update(error=_message(e))
+
+    threading.Thread(target=work, daemon=True).start()
+    return {"ok": True}
+
+
+@app.get("/api/runs/{rid}/study")
+def get_study(rid: str):
+    get_run(rid)
+    out = storage.load_study(rid) or {"done": False}
+    if _study["run"] == rid:
+        out["progress"] = {k: _study[k] for k in ("stage", "done", "total", "error")}
+    return out
 
 
 EXPORTS = {

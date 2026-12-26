@@ -1,0 +1,44 @@
+schema_version: 1.0.0
+name: Tumbling after deployment (power-positive check)
+description: >
+  Worst case right after deployment: no attitude control, spacecraft tumbling.
+  Does the battery survive on body-mounted panels until the ADCS detumbles?
+simulation:
+  start_utc: '2027-03-21T00:00:00Z'
+  duration_hours: 24
+  step_s: 2
+environment:
+  gravity: j2
+orbit:
+  type: keplerian
+  altitude_km: 500
+  inclination_deg: 97.4
+  raan_deg: 200
+spacecraft:
+  name: Tumbler-3U
+  form_factor: 3U
+  mass_kg: 4
+  inertia_kg_m2: [[0.0335, 0, 0], [0, 0.0335, 0], [0, 0, 0.0067]]
+  attitude:
+    mode: tumbling
+    tumble_rate_deg_s: [3, -2, 5]
+    control: ideal
+  solar_panels:
+    - {name: +X, normal_body: [1, 0, 0], area_m2: 0.03, efficiency: 0.28}
+    - {name: -X, normal_body: [-1, 0, 0], area_m2: 0.03, efficiency: 0.28}
+    - {name: +Y, normal_body: [0, 1, 0], area_m2: 0.03, efficiency: 0.28}
+    - {name: -Y, normal_body: [0, -1, 0], area_m2: 0.03, efficiency: 0.28}
+  loads:
+    - {name: safe_mode_bus, power_W: 1.8, when: always}
+  battery:
+    capacity_Wh: 20
+    initial_soc: 0.6
+    min_soc_alarm: 0.25
+ground_stations:
+  - {name: Chicago, lat_deg: 41.789, lon_deg: -87.600, alt_m: 180, min_elevation_deg: 10}
+monte_carlo:
+  runs: 100
+  seed: 7
+  dispersions:
+    - {parameter: battery.initial_soc, distribution: uniform, low: 0.3, high: 0.8}
+    - {parameter: orbit.raan_deg, distribution: uniform, low: 0, high: 360}

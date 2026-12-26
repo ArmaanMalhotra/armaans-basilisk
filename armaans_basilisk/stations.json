@@ -1,0 +1,15 @@
+[
+{"name": "Svalbard", "lat_deg": 78.23, "lon_deg": 15.39, "alt_m": 450, "min_elevation_deg": 5},
+{"name": "Kiruna", "lat_deg": 67.86, "lon_deg": 20.96, "alt_m": 400, "min_elevation_deg": 5},
+{"name": "Fairbanks", "lat_deg": 64.86, "lon_deg": -147.85, "alt_m": 150, "min_elevation_deg": 5},
+{"name": "Boulder", "lat_deg": 40.015, "lon_deg": -105.2705, "alt_m": 1655, "min_elevation_deg": 10},
+{"name": "Chicago", "lat_deg": 41.789, "lon_deg": -87.6, "alt_m": 180, "min_elevation_deg": 10},
+{"name": "Wallops", "lat_deg": 37.94, "lon_deg": -75.46, "alt_m": 10, "min_elevation_deg": 10},
+{"name": "Tokyo", "lat_deg": 35.68, "lon_deg": 139.77, "alt_m": 40, "min_elevation_deg": 10},
+{"name": "Singapore", "lat_deg": 1.35, "lon_deg": 103.82, "alt_m": 10, "min_elevation_deg": 10},
+{"name": "Hartebeesthoek", "lat_deg": -25.89, "lon_deg": 27.69, "alt_m": 1540, "min_elevation_deg": 10},
+{"name": "Santiago", "lat_deg": -33.45, "lon_deg": -70.67, "alt_m": 570, "min_elevation_deg": 10},
+{"name": "Dubbo", "lat_deg": -32.25, "lon_deg": 148.6, "alt_m": 270, "min_elevation_deg": 10},
+{"name": "Punta Arenas", "lat_deg": -53.16, "lon_deg": -70.91, "alt_m": 30, "min_elevation_deg": 5},
+{"name": "McMurdo", "lat_deg": -77.85, "lon_deg": 166.67, "alt_m": 10, "min_elevation_deg": 5}
+]

@@ -1,0 +1,47 @@
+schema_version: 1.0.0
+name: 3U rideshare - first days from a separation state
+description: >
+  A 3U that has just left a rideshare launch, tumbling after separation, before anyone has heard from it. It starts
+  from the kind of separation state a launch provider sends (WGS84 Earth-fixed position and velocity). Open the
+  First days page for predicted passes with uncertainty and an ephemeris with covariance. The state is made up.
+simulation:
+  start_utc: '2027-02-16T19:48:12Z'
+  duration_hours: 24
+  step_s: 10
+environment:
+  gravity: j2
+  drag: true
+  drag_coefficient: 2.2
+  drag_area_m2: 0.03
+orbit:
+  type: state_vector
+  epoch_utc: '2027-02-16T19:48:12Z'
+  frame: ECEF
+  position_m: [-3869486.4, -3628804.2, 4401611.9]
+  velocity_m_s: [-4619.524, -2074.386, -5771.233]
+spacecraft:
+  name: Rideshare-3U
+  form_factor: 3U
+  mass_kg: 4.5
+  inertia_kg_m2: [[0.04, 0, 0], [0, 0.04, 0], [0, 0, 0.009]]
+  attitude:
+    mode: tumbling
+    tumble_rate_deg_s: [2.0, -1.5, 3.0]
+  solar_panels:
+    - {name: body_+X, normal_body: [1, 0, 0], area_m2: 0.024, efficiency: 0.28}
+    - {name: body_-X, normal_body: [-1, 0, 0], area_m2: 0.024, efficiency: 0.28}
+    - {name: body_+Y, normal_body: [0, 1, 0], area_m2: 0.024, efficiency: 0.28}
+    - {name: body_-Y, normal_body: [0, -1, 0], area_m2: 0.024, efficiency: 0.28}
+  loads:
+    - {name: obc_and_eps, power_W: 1.2, when: always}
+    - {name: uhf_beacon_and_receiver, power_W: 0.9, when: always}
+  battery:
+    capacity_Wh: 40
+    initial_soc: 0.7
+    min_soc_alarm: 0.3
+ground_stations:
+  - {name: Chicago, lat_deg: 41.789, lon_deg: -87.6, alt_m: 180, min_elevation_deg: 10}
+  - {name: Svalbard, lat_deg: 78.23, lon_deg: 15.39, alt_m: 450, min_elevation_deg: 5}
+mission:
+  primary_mission_years: 2
+  smallest_dimension_cm: 10

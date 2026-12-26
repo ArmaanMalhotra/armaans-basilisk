@@ -1,0 +1,29 @@
+schema_version: 1.0.0
+name: Starlink-style satellite
+description: "Size and orbit from SpaceX's Starlink V1.5. The power numbers are our guess."
+simulation: {start_utc: '2027-03-21T00:00:00Z', duration_hours: 48, step_s: 10}
+environment: {gravity: j2, sun_gravity: true, moon_gravity: true, drag: true, drag_coefficient: 2.2, drag_area_m2: 3.6}  # it flies edge-on. The area is a guess
+orbit: {type: keplerian, altitude_km: 550, inclination_deg: 53, raan_deg: 0}  # first shell: 550 km, 53.0 deg (Wikipedia; Gunter's Space Page)
+spacecraft:
+  name: Internet satellite
+  form_factor: custom
+  dimensions_m: [2.8, 1.3, 0.25]  # 2.8 x 1.3 m from SpaceX's October 2022 FCC filing, as listed by J. McDowell. The thickness is a guess
+  mass_kg: 295                    # Starlink V1.5 (Wikipedia; 303 kg in the FCC filing)
+  inertia_kg_m2: [[43.1, 0, 0], [0, 194, 0], [0, 0, 234]]
+  attitude: {mode: nadir_pointing, pointing_axis_body: [0, 0, -1], secondary_axis_body: [1, 0, 0]}
+  solar_panels:
+    # One wing of 8.1 x 2.8 m, 22.7 m2 (same filing). Silicon cells are a guess. The real wing tilts to follow the Sun, this one is fixed
+    - {name: wing, normal_body: [0, 0, 1], area_m2: 22.7, efficiency: 0.18, mount: wing}
+  loads:
+    # Guesses: no power figures are published
+    - {name: computer and radio receiver, power_W: 250, when: always}
+    - {name: internet antennas, power_W: 700, when: always, payload_type: radio, mounted_on_body: [0, 0, -1]}
+  battery: {capacity_Wh: 3000, initial_soc: 0.9, min_soc_alarm: 0.3}  # a guess
+  power_losses: {array_to_bus: 0.85, battery_charge: 0.875, battery_discharge: 0.875}  # Wertz & Larson, SMAD 3rd ed., section 11.4
+  comms: {enabled: true, band: x_band, downlink_rate_kbps: 10000, transmitter_power_W: 30, storage_capacity_MB: 64000, housekeeping_kbps: 50}  # health data only, a guess
+mission: {primary_mission_years: 5, propulsive_disposal: true}
+# Towns where SpaceX has offices or factories. Its real ground stations are elsewhere
+ground_stations:
+  - {name: Redmond, lat_deg: 47.67, lon_deg: -122.12, alt_m: 20, min_elevation_deg: 25}
+  - {name: Hawthorne, lat_deg: 33.92, lon_deg: -118.33, alt_m: 20, min_elevation_deg: 25}
+  - {name: Bastrop, lat_deg: 30.11, lon_deg: -97.32, alt_m: 110, min_elevation_deg: 25}

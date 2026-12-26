@@ -154,15 +154,24 @@ def provenance(sc: Scenario, wall_s: float, seed=None) -> dict:
 
 
 # ------------------------------------------------------------------------------- runner
-def run_scenario(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int = 0, light: bool = False) -> RunResult:
-    """Build, run and post-process. `light=True` skips geometry products not needed for Monte Carlo."""
+def run_scenario(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int = 0, light: bool = False, tick=None) -> RunResult:
+    """Build, run and post-process. `light=True` skips geometry products not needed for Monte Carlo.
+    `tick(fraction)` is called about 40 times on the way, and does not change the result."""
     from Basilisk.utilities import macros
 
     t0 = time.perf_counter()
     b = build(sc, pointing_error_deg=pointing_error_deg, rng_seed=rng_seed)
     b.sim.InitializeSimulation()
-    b.sim.ConfigureStopTime(b.stop_ns)
-    b.sim.ExecuteSimulation()
+    step_ns = round(float(b.meta["step_s"]) * 1e9)
+    for i in range(1, 41) if tick else (40,):
+        at = b.stop_ns if i == 40 else b.stop_ns * i // 40 // step_ns * step_ns
+        if at > 0:
+            b.sim.ConfigureStopTime(at)
+            b.sim.ExecuteSimulation()
+            if b.sim.TotalSim.CurrentNanos < at:  # it fell back to Earth: another step would start it again
+                break
+        if tick and i < 40:
+            tick(i / 40)
     wall = time.perf_counter() - t0
     rec = b.recorders
     start = datetime.fromisoformat(b.meta["start_utc"])
@@ -209,6 +218,7 @@ def run_scenario(sc: Scenario, *, pointing_error_deg: float = 0.0, rng_seed: int
             at = np.clip(np.searchsorted(lt, t - 1e-6), 0, len(lt) - 1)  # states, not ramps: take the sample itself
             S["downlink_capacity_MB"] = np.asarray(sched.log["capacity_MB"])[at]
             S["link_rate_kbps"] = np.asarray(sched.log["link_rate_kbps"], float)[at]
+            S["tx_station"] = np.asarray(sched.log["tx_station"], float)[at]  # which ground station is receiving, -1 = none
             if sc.spacecraft.comms.link:
                 S["link_margin_dB"] = np.asarray(sched.log["link_margin_dB"], float)[at]
 
@@ -481,6 +491,20 @@ def _mean_altitude_change(t, alt, period: float) -> float:
     return float(np.mean(alt[last]) - np.mean(alt[first]))
 
 
+def battery_depth(t, soc) -> dict:
+    """How far the battery really drains. The lowest charge of a run is often just the charge it started with, so two other
+    numbers are reported: the deepest fall from any earlier high point, and the lowest charge once the battery has settled,
+    which is after it was first full, or after half the run if it never fills."""
+    high = np.maximum.accumulate(soc)
+    i = int(np.argmax(high - soc))
+    full = np.flatnonzero(soc >= 0.99)
+    at = min(t[full[0]] if len(full) else np.inf, t[0] + 0.5 * (t[-1] - t[0]))
+    late = np.flatnonzero(t >= at)
+    j = int(late[np.argmin(soc[late])]) if len(late) else int(np.argmin(soc))
+    return {"deepest_dip": round(float(high[i] - soc[i]), 4), "deepest_dip_s": float(t[i]),
+            "settled_min_soc": round(float(soc[j]), 4), "settled_min_soc_s": float(t[j])}
+
+
 def summarize(sc: Scenario, t, S, passes, eclipses, meta) -> dict:
     all_passes = passes
     passes = [p for p in all_passes if p.get("kind", "station") == "station"]
@@ -500,6 +524,10 @@ def summarize(sc: Scenario, t, S, passes, eclipses, meta) -> dict:
     unserved = S.get("unserved_W", np.zeros_like(gen))
     need = con + unserved
     need_lost = np.where(unserved > 0, loss_W(gen, need, sc.spacecraft.power_losses), lost)
+    # Once the battery is full the surplus has nowhere to go: it is unused, and nothing is lost in storing it.
+    bus = sc.spacecraft.power_losses.array_to_bus * gen - con
+    unused = np.where((soc > 0.9999) & (bus > 0), bus, 0.0)
+    real_lost = np.where(unused > 0, gen - con - bus, lost)
     # whole orbits only, for orbit-average numbers
     n_orb = max(1, int(dur // period))
     sel = t <= t[0] + n_orb * period if dur >= period else np.ones_like(t, bool)
@@ -536,6 +564,7 @@ def summarize(sc: Scenario, t, S, passes, eclipses, meta) -> dict:
         "min_soc_utc_s": float(t[i_min]),
         "final_soc": round(float(soc[-1]), 4),
         "soc_alarm_threshold": alarm,
+        **battery_depth(t, soc),
         "battery_alarm": bool(below.any()) or float(soc[i_min]) <= 1e-6,
         "hours_below_alarm": round(float(np.sum(dt[below])) / 3600, 3),
         "battery_full_fraction": round(float(np.mean(soc > 0.999)), 3),
@@ -544,6 +573,9 @@ def summarize(sc: Scenario, t, S, passes, eclipses, meta) -> dict:
         "orbit_avg_margin_W": round(float(np.mean(gen[sel] - need[sel] - need_lost[sel])), 3),
         "orbit_avg_unserved_W": round(float(np.mean(unserved[sel])), 3),
         "orbit_avg_losses_W": round(float(np.mean(lost[sel])), 3),
+        "orbit_avg_delivered_W": round(float(np.mean(gen[sel] - need_lost[sel])), 3),  # what is left for the loads: margin = delivered - needed
+        "orbit_avg_losses_taken_W": round(float(np.mean(real_lost[sel])), 3),  # without the storing losses of a full battery
+        "orbit_avg_unused_W": round(float(np.mean(unused[sel])), 3),
         "peak_generated_W": round(float(gen.max()), 3),
         "energy_generated_Wh": round(float(np.trapezoid(gen, t)) / 3600, 3),
         "energy_consumed_Wh": round(float(np.trapezoid(con, t)) / 3600, 3),
@@ -625,9 +657,9 @@ def summarize(sc: Scenario, t, S, passes, eclipses, meta) -> dict:
             if gen_mb + sc.spacecraft.comms.initial_storage_MB > 0 else None,
             "downlink_capacity_MB_per_day": round(float(S["downlink_capacity_MB"][-1]) / max(dur / 86400, 1e-9), 3),
             "data_generated_MB_per_day": round(gen_mb / max(dur / 86400, 1e-9), 3),
-            # either the store filled up noticeably, or more is made than the contacts can carry, however big the store is
-            "data_backlog_growing": bool(S["storage_MB"][-1] + S["data_lost_MB"][-1] > S["storage_MB"][0] + 0.05 * cap
-                                         or gen_mb > float(S["downlink_capacity_MB"][-1]) > 0),
+            # More is made than the contacts can carry. What is on board at the last instant says little: it depends on whether
+            # the run ends before or after a contact.
+            "data_backlog_growing": bool(gen_mb > float(S["downlink_capacity_MB"][-1])),
         })
         lat = data_latency_hours(t, sc.spacecraft.comms.initial_storage_MB, S["data_generated_MB"], S["data_downlinked_MB"], S["data_lost_MB"])
         if lat:

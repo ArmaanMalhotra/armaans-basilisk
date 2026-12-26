@@ -1,216 +1,110 @@
-import { useCallback, useEffect, useState } from 'react'
-import { api, ApiError, connectEngine, detectBackend, getMode, savedEngineUrl, waitForJob } from './api'
-import type { Job, Scenario } from './types'
-import { decodeShare, upgradeScenario } from './util'
-import { ErrorBox, Progress } from './ui'
-import Editor from './pages/Editor'
-import Results from './pages/Results'
-import MonteCarloPage from './pages/MonteCarlo'
-import SweepPage from './pages/Sweep'
-import Compare from './pages/Compare'
-import Constellation from './pages/Constellation'
-import Network from './pages/Network'
-import Review from './pages/Review'
-import Licensing from './pages/Licensing'
-import FirstDays from './pages/FirstDays'
-import Library from './pages/Library'
-import Validation from './pages/Validation'
-import About from './pages/About'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Scenario } from './types'
+import { DEMOS, demoDesign, matchingDemo } from './model/demos'
+import { clone, needsComputer, sameDesign, upgradeScenario } from './model/scenario'
+import { problems } from './model/simple'
+import { designFile, download, engineReady, fileName, findEngine, openFile, post, saveDesign, waitFor } from './api'
+import { onEngine, startEngine } from './engine'
+import { BuildPage, type Busy } from './build/BuildPage'
+import { About, Accuracy, Install } from './Panels'
+import { OpenMenu } from './OpenMenu'
+import { Menu } from './ui/controls'
+import { oldLink, sharedDesign } from './oldLinks'
+import { ViewPage } from './view/ViewPage'
+import { flown, saved, type Source } from './view/result'
 
-export type Route = { page: string; id?: string; query: URLSearchParams }
-
-function parseHash(): Route {
-  const h = location.hash.replace(/^#\/?/, '')
-  const [path, qs] = h.split('?')
-  const [page, id] = path.split('/')
-  return { page: page || 'home', id: id ? decodeURIComponent(id) : undefined, query: new URLSearchParams(qs || '') }
+const KEY = 'ab.design', RUN = 'ab.lastRun'
+type Current = { design: Scenario; from: string | null }
+function first(): Current {
+  try { const x = JSON.parse(localStorage.getItem(KEY)!); if (x?.design) return { design: upgradeScenario(x.design), from: x.from ?? null } } catch { /* try the next */ }
+  try { const x = JSON.parse(localStorage.getItem('ab.current')!); if (x?.spacecraft) return { design: upgradeScenario(x), from: null } } catch { /* start with the first demo */ }  // left by the earlier version of this site
+  return { design: demoDesign(DEMOS[0].id)!, from: DEMOS[0].id }
 }
-
-export const go = (hash: string) => { location.hash = hash }
-
-const CURRENT_KEY = 'ab.current'
-
-export type JobKind = 'run' | 'montecarlo' | 'sweep' | 'review'
-
-export interface AppCtx {
-  scenario: Scenario | null
-  setScenario: (s: Scenario) => void
-  runJob: (kind: JobKind, s: Scenario, options?: unknown) => Promise<void>
-  busy: boolean
-  mode: 'live' | 'demo'
-}
+const lastRun = (): { id: string; design: Scenario; here?: boolean } | null => { try { return JSON.parse(localStorage.getItem(RUN)!) } catch { return null } }
+type Panel = 'install' | 'accuracy' | 'about' | null
 
 export default function App() {
-  const [route, setRoute] = useState<Route>(parseHash())
-  const [mode, setMode] = useState<'live' | 'demo' | 'detecting'>('detecting')
-  const [version, setVersion] = useState<any>(null)
-  const [scenario, setScenarioState] = useState<Scenario | null>(null)
-  const [job, setJob] = useState<Job | null>(null)
-  const [jobErr, setJobErr] = useState<string | null>(null)
-  const [engineUrl, setEngineUrl] = useState(savedEngineUrl())
-  const [showConnect, setShowConnect] = useState(false)
-  const [connectMsg, setConnectMsg] = useState('')
+  const [cur, setCur] = useState(first), [engine, setEngine] = useState<boolean | null>(null), [panel, setPanel] = useState<Panel>(null)
+  const [note, setNote] = useState<{ text: string; more?: string[]; undo?: Current } | null>(null), [busy, setBusy] = useState<Busy | null>(null)
+  const [route, setRoute] = useState(location.hash), now = useRef(cur)
+  now.current = cur
+  const looking = useRef<Promise<boolean> | null>(null)
+  useEffect(() => { looking.current ??= findEngine(); looking.current.then(setEngine) }, [])
+  useEffect(() => { const t = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(cur)) } catch { /* storage is full or off */ } }, 300); return () => clearTimeout(t) }, [cur])
+  useEffect(() => { const f = () => setRoute(location.hash); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
+  useEffect(() => { if (note && !note.undo && !note.more?.length) { const t = setTimeout(() => setNote(null), 5000); return () => clearTimeout(t) } }, [note])
 
-  useEffect(() => {
-    const on = () => setRoute(parseHash())
-    window.addEventListener('hashchange', on)
-    return () => window.removeEventListener('hashchange', on)
+  /** Put another design on the table. One that would be lost can be brought back. */
+  const load = useCallback((design: Scenario, from: string | null, more: string[] = []) => {
+    const old = now.current, lost = !matchingDemo(old.design) && !sameDesign(old.design, design)
+    setCur({ design, from })
+    setNote(lost || more.length ? { text: `Opened ${design.name}.`, more, undo: lost ? old : undefined } : null)
   }, [])
-
-  const setScenario = useCallback((s: Scenario) => {
-    setScenarioState(s)
-    try { localStorage.setItem(CURRENT_KEY, JSON.stringify(s)) } catch { /* quota */ }
-  }, [])
-
-  // boot: find engine, load the working scenario (share link > last session > default example)
+  // ---- links: #/build/<demo>, #/view/demo/<demo>, #/view/run/<run>, and every link from the earlier version
   useEffect(() => {
-    (async () => {
-      const m = await detectBackend()
-      setMode(m)
-      api.health().then(setVersion).catch(() => {})
-      const r = parseHash()
-      const shared = r.query.get('s')
-      if (shared) {
-        try { setScenario(upgradeScenario(await decodeShare(shared))); return } catch { /* fall through */ }
-      }
-      const saved = localStorage.getItem(CURRENT_KEY)
-      if (saved) {
-        try {
-          const s = JSON.parse(saved)
-          if (s && s.spacecraft && s.orbit) { setScenario(upgradeScenario(s)); return }
-        } catch { /* ignore */ }
-      }
-      try {
-        const ex = await api.examples()
-        setScenario(await api.example(ex[0].id))
-      } catch {
-        setScenario(await api.defaults())
-      }
-    })()
-  }, [setScenario])
+    const shared = sharedDesign(route)
+    if (shared) { shared.then((d) => { load(upgradeScenario(d), null); location.replace('#/build') }, () => { setNote({ text: 'That link could not be read.' }); location.replace('#/build') }); return }
+    const old = oldLink(route, engineReady())
+    if (old) { location.replace(old); return }
+    const [, page, id] = route.match(/^#\/(build|view\/demo)\/([\w-]+)/) ?? [], d = id && demoDesign(id)
+    if (d && !sameDesign(d, now.current.design)) load(d, id)
+    if (page === 'build') location.replace('#/build')
+  }, [route, engine])
+  const showing = useMemo<Source | null>(() => { const m = route.match(/^#\/view\/(run|demo)\/([\w-]+)/); return !m ? null : m[1] === 'run' ? flown(m[2]) : saved(m[2]) }, [route])
 
-  const runJob = useCallback(async (kind: JobKind, s: Scenario, options?: unknown) => {
-    setJobErr(null)
+  const flyDemo = (id: string) => { setPanel(null); if (engine) { const d = demoDesign(id)!; load(d, id); view(d) } else location.hash = `#/view/demo/${id}` }
+  const view = async (design = now.current.design) => {
+    if (busy !== null) return
+    const d = clone(design)
+    let ready = engine ?? await looking.current
+    if (!ready && (ready = await findEngine())) setEngine(true)  // it may have been started since the page opened
+    if (!ready) {  // on the website: a demo has saved results, and anything else flies in this browser
+      const m = matchingDemo(d)
+      if (m) { setPanel(null); location.hash = `#/view/demo/${m.id}`; return }
+      if (needsComputer(d)) { setPanel('install'); return }
+    }
+    const was = lastRun()
+    if (was && !!was.here === !ready && sameDesign(was.design, d) && was.design.name === d.name) { location.hash = `#/view/run/${was.id}`; return }
+    if (problems(d).length) { location.hash = '#/build'; return }
+    location.hash = '#/build'; setBusy({ getting: false, share: 0 }); setNote((n) => (n?.undo ? n : null))
+    const stop = ready ? () => {} : onEngine((e) => setBusy({ getting: e.phase !== 'ready', share: e.phase === 'ready' ? e.flying : e.loading }))
     try {
-      const { job_id } = await (kind === 'review' ? api.startReview(s, options) : kind === 'run' ? api.startRun(s) : kind === 'montecarlo' ? api.startMc(s) : api.startSweep(s))
-      const done = await waitForJob(job_id, setJob)
-      setJob(null)
-      if (done.result_id) go(`/${{ run: 'run', montecarlo: 'mc', sweep: 'sweep', review: 'review' }[kind]}/${done.result_id}`)
-    } catch (e) {
-      setJob(null)
-      setJobErr(e instanceof ApiError ? e.message : String(e))
-    }
-  }, [])
-
-  const doConnect = async () => {
-    setConnectMsg('Connecting…')
-    if (await connectEngine(engineUrl)) {
-      setMode('live')
-      api.health().then(setVersion).catch(() => {})
-      setConnectMsg('')
-      setShowConnect(false)
-    } else {
-      setConnectMsg(`No engine answered at ${engineUrl}. Start it with "armaans-basilisk serve" and try again.`)
-    }
+      const id = await waitFor((await post<{ job_id: string }>('/api/runs', d)).job_id, (j) => { if (ready) setBusy({ getting: false, share: j.progress }) })
+      try { localStorage.setItem(RUN, JSON.stringify({ id, design: d, here: !ready })) } catch { /* it will simply be flown again */ }
+      location.hash = `#/view/run/${id}`
+    } catch (e: any) { localStorage.removeItem(RUN); setNote({ text: `It could not be flown. ${e.message}` }) }
+    stop(); setBusy(null)
   }
+  useEffect(() => { if (route === '#/view') { location.replace('#/build'); view() } }, [route, engine])
 
-  if (mode === 'detecting' || !scenario) {
-    return <div className="boot"><div className="logo big">🛰️</div><p>Starting Armaan's Basilisk…</p></div>
-  }
-
-  const ctx: AppCtx = { scenario, setScenario, runJob, mode: getMode(), busy: !!job }
-  const nav = [
-    ['build', 'Build'], ['review', 'Review'], ['network', 'Stations'], ['constellation', 'Constellation'], ['licensing', 'Licensing'], ['firstdays', 'First days'], ['library', 'Library'], ['compare', 'Compare'], ['validation', 'Validation'], ['about', 'About'],
-  ]
-  const page = route.page === 'home' ? 'build' : route.page
-
+  const change = useCallback((design: Scenario) => setCur((c) => ({ ...c, design })), [])
+  // someone who changes a design will want to fly it, so fetch the simulator meanwhile
+  const own = engine === false && !matchingDemo(cur.design) && !(navigator as any).connection?.saveData
+  useEffect(() => { if (own) { const t = setTimeout(startEngine, 1500); return () => clearTimeout(t) } }, [own])
+  const pickFile = async (f: File) => { setNote({ text: 'Opening the file…' }); try { const { design, notes } = await openFile(await f.text()); load(design, null, notes); location.hash = '#/build' } catch (e: any) { setNote({ text: e.message }) } }
+  const save = async () => { try { await saveDesign(cur.design); setNote({ text: engine ? 'Saved. It is under Open.' : 'Saved in this browser, under Open.' }) } catch { setNote({ text: 'It could not be saved. Download the design file instead.' }) } }
+  const getFile = () => download(fileName(cur.design, 'yaml'), designFile(cur.design), 'text/yaml')
+  const elsewhere = route.startsWith('#/view/run') && (engine === null || !engine && lastRun()?.here === false && route.endsWith(lastRun()!.id))  // kept by an engine that is not answering
   return (
-    <div className="app">
-      <header className="topbar">
-        <a className="brand" href="#/build"><span className="logo">🛰️</span> Armaan's Basilisk</a>
-        <nav>
-          {nav.map(([k, label]) => (
-            <a key={k} href={`#/${k}`} className={page === k ? 'active' : ''}>{label}</a>
-          ))}
-        </nav>
-        <span className="spacer" />
-        <div className={`engine ${mode}`}>
-          {mode === 'live' ? (
-            <span title={version ? `Basilisk ${version.basilisk_version} · app ${version.version}` : ''}>
-              ● Engine connected
-            </span>
-          ) : (
-            <>
-              <span title="No simulation engine reachable: showing precomputed example results">● Online demo (read-only)</span>
-              <button className="small" onClick={() => setShowConnect(!showConnect)}>Connect engine</button>
-            </>
-          )}
-        </div>
+    <>
+      <header className="top">
+        <a className="brand" href="#/build">Armaan’s Basilisk</a>
+        <nav><a href="#/build" aria-current={showing ? undefined : 'page'}>Build</a><a href="#/view" aria-current={showing ? 'page' : undefined} onClick={(e) => { e.preventDefault(); if (!showing) view() }}>View</a></nav>
+        {engine && <span className="engine"><i />Engine ready</span>}
+        <OpenMenu onDemo={(id) => { if (showing) flyDemo(id); else load(demoDesign(id)!, id) }} onDesign={(d) => { load(d, null); location.hash = '#/build' }} onFile={pickFile} />
+        <Menu label={<svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden><circle cx="4" cy="10" r="1.700" /><circle cx="10" cy="10" r="1.700" /><circle cx="16" cy="10" r="1.700" /></svg>} title="More">
+          {(close) => <ul className="items">{([['Save', save], ['Download the design file', getFile], ['Install the engine', () => setPanel('install')], ['How accurate is this?', () => setPanel('accuracy')], ['About', () => setPanel('about')]] as const).map(([t, f]) => <li key={t}><button type="button" onClick={() => { close(); f() }}>{t}</button></li>)}</ul>}
+        </Menu>
       </header>
-
-      {mode === 'demo' && page === 'build' && (
-        <aside className="mission-tour" aria-label="Sample mission">
-          <div><strong>What if a solar panel fails?</strong>
-            <div className="small">Explore 48 simulated hours on a 6U satellite. The panel goes offline at hour 12.</div>
-          </div>
-          <a href="#/run/06_eo_6u_imaging_downlink">View mission →</a>
-          <a href="#/mc/mc_06_eo_6u_imaging_downlink">Compare 100 runs</a>
-        </aside>
-      )}
-
-      {showConnect && mode === 'demo' && (
-        <div className="connect card">
-          <h3>Run your own simulations</h3>
-          <p>
-            This page is the online demo. To simulate your own spacecraft, run the open-source engine on your computer
-            (Python 3.10+; it installs NASA/CU Boulder's Basilisk):
-          </p>
-          <pre className="code">{`git clone https://github.com/ArmaanMalhotra/armaans-basilisk && cd armaans-basilisk
-python -m venv .venv && source .venv/bin/activate     # Windows: .venv\\Scripts\\activate
-pip install -e .
-armaans-basilisk serve --no-browser                    # engine on http://127.0.0.1:8765`}</pre>
-          <p className="muted small">
-            Then click Connect below (no Node.js needed). This page reconnects automatically next time the engine is running.
-            Your scenarios and results stay on your computer, under ~/ArmaansBasilisk.
-          </p>
-          <div className="row">
-            <input type="text" value={engineUrl} onChange={(e) => setEngineUrl(e.target.value)} style={{ width: 260 }} />
-            <button className="primary" onClick={doConnect}>Connect</button>
-            <span className="muted small">{connectMsg}</span>
-          </div>
-        </div>
-      )}
-
-      {job && (
-        <div className="job-banner">
-          <span>{job.kind === 'run' ? 'Running Basilisk…' : job.kind === 'montecarlo' ? 'Monte Carlo' : job.kind === 'review' ? 'Design review' : 'Parameter sweep'}{' '}
-            {job.total > 1 ? `${job.done}/${job.total} runs` : ''} · {job.elapsed_s.toFixed(1)} s</span>
-          {job.kind !== 'run' && <button className="small" onClick={() => api.cancelJob(job.id).catch(() => {})}>Cancel</button>}
-          <Progress value={job.total > 1 ? job.progress : Math.min(0.95, job.elapsed_s / 4)} />
-        </div>
-      )}
-      <ErrorBox error={jobErr} onClose={() => setJobErr(null)} />
-
-      <main>
-        {page === 'build' && <Editor ctx={ctx} busy={!!job} />}
-        {page === 'run' && route.id && <Results id={route.id} ctx={ctx} />}
-        {page === 'mc' && route.id && <MonteCarloPage id={route.id} ctx={ctx} />}
-        {page === 'sweep' && route.id && <SweepPage id={route.id} ctx={ctx} />}
-        {page === 'compare' && <Compare ids={route.id ? route.id.split(',') : []} />}
-        {page === 'review' && <Review id={route.id} ctx={ctx} />}
-        {page === 'network' && <Network ctx={ctx} />}
-        {page === 'constellation' && <Constellation ctx={ctx} />}
-        {page === 'licensing' && <Licensing ctx={ctx} />}
-        {page === 'firstdays' && <FirstDays ctx={ctx} />}
-        {page === 'library' && <Library ctx={ctx} />}
-        {page === 'validation' && <Validation />}
-        {page === 'about' && <About />}
-      </main>
-      <footer className="footer muted small">
-        Armaan's Basilisk · open source (Apache-2.0) · physics by{' '}
-        <a href="https://hanspeterschaub.info/basilisk/" target="_blank" rel="noreferrer">Basilisk</a> (AVS Lab, CU Boulder & LASP, ISC licence) ·
-        3D by <a href="https://cesium.com/platform/cesiumjs/" target="_blank" rel="noreferrer">CesiumJS</a> · not a flight-qualified tool
-      </footer>
-    </div>
+      {note && <div className="notice" role="status"><span>{note.text}</span>{!!note.more?.length && <details><summary>{note.more.length === 1 ? '1 thing changed' : `${note.more.length} things changed`}</summary><ul>{note.more.map((x) => <li key={x}>{x}</li>)}</ul></details>}
+        {note.undo && <button type="button" className="link" onClick={() => { setCur(note.undo!); setNote(null); location.hash = '#/build' }}>Go back to {note.undo.design.name}</button>}
+        <button type="button" className="close" aria-label="Dismiss" onClick={() => setNote(null)}>×</button></div>}
+      {showing && elsewhere ? <main className="blank" aria-busy={engine === null}><p>{engine === null ? 'Opening the flight…' : 'This flight is saved with the engine on your computer. Start the engine, then reload this page.'}</p>{engine === false && <a className="second" href="#/build">Back to Build</a>}</main>
+        : showing ? <ViewPage source={showing} onBack={() => { location.hash = '#/build' }} onDesign={(d) => { if (!sameDesign(d, now.current.design)) load(d, matchingDemo(d)?.id ?? null) }} />
+        : <BuildPage design={cur.design} onChange={change} onView={() => view()} busy={busy} changed={!!cur.from && !matchingDemo(cur.design)} original={cur.from ? demoDesign(cur.from)?.name ?? null : null} demo={!!matchingDemo(cur.design)} onReset={() => setCur({ design: demoDesign(cur.from!)!, from: cur.from })} />}
+      {panel === 'install' && <Install why={needsComputer(cur.design)} original={cur.from ? demoDesign(cur.from)?.name ?? null : null} onFile={getFile} onDemo={() => flyDemo(cur.from!)} onClose={() => setPanel(null)} />}
+      {panel === 'accuracy' && <Accuracy onClose={() => setPanel(null)} />}
+      {panel === 'about' && <About onClose={() => setPanel(null)} />}
+    </>
   )
 }

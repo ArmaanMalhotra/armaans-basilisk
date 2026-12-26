@@ -1,5 +1,5 @@
 # Builds the online demo: runs the validation suite and the example missions with Basilisk,
-# then builds the web UI with the precomputed results and publishes it to GitHub Pages.
+# then builds the web UI with the precomputed results and the in-browser simulator, and publishes it to GitHub Pages.
 name: Build & deploy demo site
 
 on:
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [core, missions, robustness, satsheet, review_and_plan, planners]
+        part: [core, missions, robustness, satsheet, review_and_plan, planners, lite, registry, demos, insight]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,7 +35,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180  # five demos, each flown a few hundred times: about 30 min on 8 cores
     steps:
       - uses: actions/checkout@v4
 
@@ -54,6 +54,9 @@ jobs:
 
       - name: Precompute demo results
         run: python scripts/build_demo.py --mc-runs 100
+
+      - name: Pack the simulator that runs in the visitor's browser
+        run: python scripts/build_browser_engine.py
 
       - uses: actions/setup-node@v4
         with:

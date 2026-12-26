@@ -15,3 +15,6 @@ __pycache__/
 *.pem
 .DS_Store
 .claude/
+# written by scripts/build_demo.py
+frontend/public/demo/
+frontend/public/engine/

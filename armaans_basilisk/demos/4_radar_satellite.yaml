@@ -1,0 +1,27 @@
+schema_version: 1.0.0
+name: 100 kg radar satellite
+description: Runs its radar over the whole daylight side, more than its panels can feed. Illustrative numbers.
+simulation: {start_utc: '2027-06-21T00:00:00Z', duration_hours: 48, step_s: 10}
+environment: {gravity: j2, sun_gravity: true, moon_gravity: true, drag: true, drag_coefficient: 2.2, drag_area_m2: 3.6}
+orbit: {type: sun_synchronous, altitude_km: 570, ltan_hours: 10.5}
+spacecraft:
+  name: Radar satellite
+  form_factor: 100kg
+  mass_kg: 100
+  inertia_kg_m2: [[10.5, 0, 0], [0, 10.5, 0], [0, 0, 6.0]]
+  attitude: {mode: nadir_pointing, pointing_axis_body: [0, 0, -1], secondary_axis_body: [1, 0, 0]}
+  solar_panels:
+    - {name: wing 1, normal_body: [0, 0, 1], area_m2: 3, efficiency: 0.28, mount: wing}
+    - {name: wing 2, normal_body: [0, 0, 1], area_m2: 3, efficiency: 0.28, mount: wing}
+  loads:
+    - {name: computer and radio receiver, power_W: 120, when: always}
+    # Low end for a 100 kg satellite: radars this size give off 700 to 1000 W of heat (Open Source Satellite, SAR CONOPs, 2021).
+    # Real ones run for minutes per orbit. This design asks for all of the daylight half.
+    - {name: radar, power_W: 850, when: sunlight, data_rate_kbps: 50000, payload_type: radar, mounted_on_body: [0, 0, -1]}
+  battery: {capacity_Wh: 1400, initial_soc: 0.9, min_soc_alarm: 0.3}  # ICEYE US specification: 1.4 kWh
+  power_losses: {array_to_bus: 0.85, battery_charge: 0.875, battery_discharge: 0.875}  # Wertz & Larson, SMAD 3rd ed., section 11.4
+  comms: {enabled: true, band: x_band, downlink_rate_kbps: 500000, transmitter_power_W: 50, storage_capacity_MB: 512000, housekeeping_kbps: 10}
+ground_stations:
+  - {name: Svalbard, lat_deg: 78.23, lon_deg: 15.39, alt_m: 450, min_elevation_deg: 5}
+  - {name: Fairbanks, lat_deg: 64.86, lon_deg: -147.85, alt_m: 150, min_elevation_deg: 5}
+  - {name: Boulder, lat_deg: 40.015, lon_deg: -105.2705, alt_m: 1655, min_elevation_deg: 10}

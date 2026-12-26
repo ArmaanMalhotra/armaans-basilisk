@@ -1,216 +1,100 @@
-// Fetch wrapper around the FastAPI engine, with a static "demo" fallback for GitHub Pages.
-//
-// live mode: the Basilisk engine (armaans-basilisk serve) answers /api/* - either on the same origin
-//            or at a URL the user enters (default http://127.0.0.1:8765).
-// demo mode: no engine reachable; precomputed example results are read from ./demo/*.json and
-//            scenarios are kept in the browser's localStorage.
-import * as yaml from 'js-yaml'
-import { upgradeScenario } from './util'
-import type { ConstellationOptions, ImportResult, ConstellationResult, FirstDaysOptions, FirstDaysResult, Job, Licensing, McResult, NetworkOptions, NetworkResult, ReviewResult, SeparationState, RunMeta, Scenario, SeriesPayload, SweepResult, ValidationReport, VizPayload } from './types'
+// Talks to the engine on this computer when there is one, and otherwise to the copy that runs in the browser (engine.ts).
+import { dump, load } from 'js-yaml'
+import { engineRequest } from './engine'
+import { upgradeScenario } from './model/scenario'
+import type { Job, Scenario } from './types'
+import settings from './model/settings.json' with { type: 'json' }
 
 export class ApiError extends Error {
-  details: { loc: string; msg: string }[]
-  status: number
-  constructor(status: number, message: string, details: { loc: string; msg: string }[] = []) {
-    super(message)
-    this.status = status
-    this.details = details
-  }
+  constructor(public status: number, message: string) { super(message) }
 }
+let BASE: string | null = null
+/** Is there an engine on this computer? */
+export const engineReady = () => BASE !== null
+const KEY = 'ab.engineUrl'
 
-let BASE = ''
-let MODE: 'live' | 'demo' = 'live'
-export const getMode = () => MODE
-export const getBase = () => BASE
-const ENGINE_KEY = 'ab.engineUrl'
-export const savedEngineUrl = () => localStorage.getItem(ENGINE_KEY) || 'http://127.0.0.1:8765'
-
+/** An engine that is still starting, or busy, may take a few seconds to answer. A server that is not an engine says so at once. */
 async function probe(base: string): Promise<boolean> {
-  try {
-    const ctl = new AbortController()
-    const timer = setTimeout(() => ctl.abort(), 2000)
-    const r = await fetch(`${base}/api/health`, { signal: ctl.signal })
-    clearTimeout(timer)
-    if (!r.ok) return false
-    const j = await r.json()
-    return !!j && j.status === 'ok'
-  } catch {
-    return false
-  }
-}
-
-/** Find an engine: same origin first, then the saved/local URL. Falls back to demo mode. */
-export async function detectBackend(): Promise<'live' | 'demo'> {
-  const params = new URLSearchParams(location.search)
-  if (params.get('demo') === null) {
-    // Only probe a local engine if asked to (?engine=URL, as opened by `armaans-basilisk serve`) or if this
-    // browser connected before - so ordinary demo visitors don't get a local-network permission prompt.
-    const requested = params.get('engine')
-    const sameOrigin = location.hostname.endsWith('github.io') ? [] : ['']
-    const candidates = sameOrigin.concat(requested ? [requested] : localStorage.getItem(ENGINE_KEY) ? [savedEngineUrl()] : [])
-    for (const c of candidates) {
-      if (await probe(c)) {
-        BASE = c.replace(/\/+$/, '')
-        MODE = 'live'
-        if (c) localStorage.setItem(ENGINE_KEY, BASE)
-        return MODE
-      }
-    }
-  }
-  MODE = 'demo'
-  return MODE
-}
-
-/** Connect to an engine URL chosen by the user. */
-export async function connectEngine(url: string): Promise<boolean> {
-  const u = url.replace(/\/+$/, '')
-  if (await probe(u)) {
-    BASE = u
-    MODE = 'live'
-    localStorage.setItem(ENGINE_KEY, u)
-    return true
+  for (const wait of [4000, 8000, 16000]) {
+    let r: Response
+    const began = Date.now()
+    try { r = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(wait) }) } catch { if (Date.now() - began >= wait * 0.9) continue; return false }  // Safari names a timeout differently, so go by the time
+    return r.ok && r.json().then((x) => x.status === 'ok', () => false)
   }
   return false
 }
-
-async function handle<T>(res: Response): Promise<T> {
-  if (res.ok) {
-    const ct = res.headers.get('content-type') || ''
-    return (ct.includes('application/json') ? res.json() : res.text()) as Promise<T>
-  }
-  let body: any = null
-  try { body = await res.json() } catch { /* not json */ }
-  const detail = body?.detail
-  if (Array.isArray(detail)) {
-    const msg = detail.map((d: any) => `${d.loc}: ${d.msg}`).join('\n')
-    throw new ApiError(res.status, msg, detail)
-  }
-  throw new ApiError(res.status, typeof detail === 'string' ? detail : `${res.status} ${res.statusText}`)
+/** Look for an engine: the server this page came from, then ?engine=…, then one used before.
+ *  Nothing else is tried, so visitors to the public site never see a "look for devices" question. */
+export async function findEngine(): Promise<boolean> {
+  const q = new URLSearchParams(location.search)
+  if (q.has('demo')) return false
+  const asked = q.get('engine') ?? localStorage.getItem(KEY)
+  for (const b of [...(location.hostname.endsWith('github.io') ? [] : ['']), ...(asked ? [asked.replace(/\/+$/, '')] : [])])
+    if (await probe(b)) { BASE = b; if (b) localStorage.setItem(KEY, b); return true }
+  return false
 }
 
-const u = (p: string) => `${BASE}${p}`
-export async function get<T>(url: string): Promise<T> {
-  return handle<T>(await fetch(u(url)))
+/** "Mass: Input should be greater than 0" from where the engine found the problem. */
+function placed(x: { msg: string; loc?: (string | number)[] }): string {
+  const at = (x.loc ?? []).filter((k) => typeof k === 'string' && k !== 'body').join('.'), e = settings.find((s) => s.path.replace(/<(\w+)>/, '.$1').replace(/\[\]/g, '') === at)
+  return (e ? `${e.label}: ` : '') + x.msg.replace(/^Value error, /, '').replace(/^Input should be/, 'should be')
 }
-export async function post<T>(url: string, body: unknown): Promise<T> {
-  return handle<T>(await fetch(u(url), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
+async function read<T>(r: Response): Promise<T> {
+  if (r.ok) return (r.headers.get('content-type')?.includes('json') ? r.json() : r.text()) as Promise<T>
+  const d = await r.json().catch(() => null)
+  throw new ApiError(r.status, Array.isArray(d?.detail) ? d.detail.map(placed).join('. ') : typeof d?.detail === 'string' ? d.detail : `The engine answered with error ${r.status}`)
 }
-export async function postText<T>(url: string, text: string): Promise<T> {
-  return handle<T>(await fetch(u(url), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: text }))
-}
-export async function del(url: string): Promise<void> {
-  await handle(await fetch(u(url), { method: 'DELETE' }))
-}
+const ask = async (p: string, o?: RequestInit) => (BASE === null ? engineRequest(p, o) : fetch(BASE + p, o).catch(() => { throw new ApiError(0, 'The engine did not answer. Is it still running?') }))
+export const get = async <T>(p: string) => read<T>(await ask(p))
+export const post = async <T>(p: string, body: unknown) => read<T>(await ask(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
+export const engineUrl = (p: string) => BASE + p
 
-// ------------------------------------------------------------------ demo-mode helpers
-async function demo<T>(path: string): Promise<T> {
-  const r = await fetch(`./demo/${path}`)
-  if (!r.ok) throw new ApiError(r.status, `Not available in the online demo (${path})`)
-  return r.json()
-}
-/** Precomputed answers exist for the unedited examples only, matched by name. */
-async function demoFor<T>(path: string, s: Scenario): Promise<T> {
-  const all = await demo<Record<string, T>>(path)
-  if (!all[s.name]) throw new ApiError(503, `The online demo has this page only for the example missions (${Object.keys(all).join('; ')}). For your own spacecraft, connect the engine at the top right.`)
-  const id = (await demo<{ id: string; name: string }[]>('examples.json')).find((e) => e.name === s.name)?.id
-  const same = id && JSON.stringify(upgradeScenario(await demo<Scenario>(`examples/${id}.json`))) === JSON.stringify(upgradeScenario(JSON.parse(JSON.stringify(s))))
-  if (!same) throw new ApiError(503, 'You have edited this example, and the online demo can only show the original. Connect the engine at the top right to calculate your version.')
-  return all[s.name]
-}
-const NEED_ENGINE = 'Running new simulations needs the Basilisk engine on your computer. ' +
-  'Install it (pip install -e . then armaans-basilisk serve) and click "Connect engine" at the top. ' +
-  'The online demo only shows precomputed example results.'
-const needEngine = (): never => { throw new ApiError(503, NEED_ENGINE) }
-
-const LOCAL_KEY = 'ab.scenarios'
-type LocalItem = { id: string; name: string; description: string; modified: string; scenario: Scenario }
-const localAll = (): LocalItem[] => { try { return JSON.parse(localStorage.getItem(LOCAL_KEY) || '[]') } catch { return [] } }
-const localSet = (v: LocalItem[]) => localStorage.setItem(LOCAL_KEY, JSON.stringify(v))
-
-type Summary = { id: string; name: string; description: string; modified: string }
-const live = () => MODE === 'live'
-
-export const api = {
-  health: () => (live() ? get<any>('/api/health') : Promise.resolve({ status: 'demo' })),
-  defaults: () => (live() ? get<Scenario>('/api/defaults') : demo<Scenario>('defaults.json')),
-  examples: () => (live() ? get<{ id: string; name: string; description: string }[]>('/api/examples') : demo<any[]>('examples.json')),
-  example: (id: string) => (live() ? get<Scenario>(`/api/examples/${encodeURIComponent(id)}`) : demo<Scenario>(`examples/${id}.json`)),
-  validate: (s: Scenario) => (live() ? post<{ ok: boolean; orbit: any; trust: any[] }>('/api/validate', s) : Promise.resolve(null)),
-  yaml: async (s: Scenario) => (live() ? post<string>('/api/yaml', s) : yaml.dump(s, { noRefs: true, lineWidth: 120 })),
-  importFile: async (text: string): Promise<ImportResult> => {
-    if (live()) return postText<ImportResult>('/api/import', text)
-    const data = yaml.load(text) as any
-    if (data?.marginPolicy && data?.components) throw new Error('Opening a Satsheet project needs a running engine')
-    if (!data?.spacecraft || !data?.orbit) throw new Error('This file is not a scenario')
-    return { source: 'scenario', scenario: data as Scenario, notes: [] }
-  },
-  parse: async (text: string) => (live() ? postText<Scenario>('/api/parse', text) : (yaml.load(text) as Scenario)),
-  scenarios: async (): Promise<Summary[]> => {
-    if (live()) return get<Summary[]>('/api/scenarios')
-    return localAll().map(({ scenario: _s, ...rest }) => rest)
-  },
-  scenario: async (id: string): Promise<Scenario> => {
-    if (live()) return get<Scenario>(`/api/scenarios/${encodeURIComponent(id)}`)
-    const it = localAll().find((x) => x.id === id)
-    if (!it) throw new ApiError(404, 'Scenario not found')
-    return it.scenario
-  },
-  saveScenario: async (s: Scenario): Promise<{ id: string }> => {
-    if (live()) return post<{ id: string }>('/api/scenarios', s)
-    const id = s.name.replace(/[^A-Za-z0-9_-]+/g, '-').toLowerCase().slice(0, 60) || 'scenario'
-    const items = localAll().filter((x) => x.id !== id)
-    items.unshift({ id, name: s.name, description: s.description, modified: new Date().toISOString(), scenario: s })
-    localSet(items)
-    return { id }
-  },
-  deleteScenario: async (id: string) => {
-    if (live()) return del(`/api/scenarios/${encodeURIComponent(id)}`)
-    localSet(localAll().filter((x) => x.id !== id))
-  },
-  startRun: (s: Scenario) => (live() ? post<{ job_id: string }>('/api/runs', s) : needEngine()),
-  startMc: (s: Scenario) => (live() ? post<{ job_id: string }>('/api/montecarlo', s) : needEngine()),
-  startSweep: (s: Scenario) => (live() ? post<{ job_id: string }>('/api/sweep', s) : needEngine()),
-  job: (id: string) => get<Job>(`/api/jobs/${id}`),
-  runs: () => (live() ? get<any[]>('/api/runs') : demo<any[]>('runs.json')),
-  run: (id: string) => (live() ? get<RunMeta>(`/api/runs/${id}`) : demo<RunMeta>(`runs/${id}/meta.json`)),
-  series: (id: string, maxPoints = 3000) =>
-    live() ? get<SeriesPayload>(`/api/runs/${id}/series?max_points=${maxPoints}`) : demo<SeriesPayload>(`runs/${id}/series.json`),
-  viz: (id: string) => (live() ? get<VizPayload>(`/api/runs/${id}/viz`) : demo<VizPayload>(`runs/${id}/viz.json`)),
-  deleteRun: (id: string) => (live() ? del(`/api/runs/${id}`) : needEngine()),
-  mcs: () => (live() ? get<any[]>('/api/montecarlo') : demo<any[]>('mc.json')),
-  mc: (id: string) => (live() ? get<McResult>(`/api/montecarlo/${id}`) : demo<McResult>(`mc/${id}.json`)),
-  mcCase: (id: string, idx: number) => (live() ? get<Scenario>(`/api/montecarlo/${id}/case/${idx}`) : needEngine()),
-  deleteMc: (id: string) => (live() ? del(`/api/montecarlo/${id}`) : needEngine()),
-  sweeps: () => (live() ? get<any[]>('/api/sweep') : demo<any[]>('sweeps.json')),
-  sweep: (id: string) => (live() ? get<SweepResult>(`/api/sweep/${id}`) : demo<SweepResult>(`sweep/${id}.json`)),
-  sweepCase: (id: string, idx: number) => (live() ? get<Scenario>(`/api/sweep/${id}/case/${idx}`) : needEngine()),
-  deleteSweep: (id: string) => (live() ? del(`/api/sweep/${id}`) : needEngine()),
-  startReview: (s: Scenario, options: unknown) => (live() ? post<{ job_id: string }>('/api/review', { scenario: s, options }) : needEngine()),
-  reviews: () => (live() ? get<any[]>('/api/review') : demo<any[]>('reviews.json')),
-  review: (id: string) => (live() ? get<ReviewResult>(`/api/review/${id}`) : demo<ReviewResult>(`review/${id}.json`)),
-  reviewReportUrl: (id: string) => (live() ? u(`/api/review/${id}/report`) : `./demo/review/${id}.html`),
-  deleteReview: (id: string) => (live() ? del(`/api/review/${id}`) : needEngine()),
-  cancelJob: (id: string) => del(`/api/jobs/${id}`),
-  separationState: (text: string, year: number | null) => (live() ? post<SeparationState[]>('/api/separation_state', { text, year }) : needEngine()),
-  licensing: (s: Scenario) => (live() ? post<Licensing>('/api/licensing', s) : demoFor<Licensing>('licensing.json', s)),
-  firstDays: (s: Scenario, options: FirstDaysOptions) =>
-    live() ? post<FirstDaysResult>('/api/firstdays', { scenario: s, options }) : demoFor<FirstDaysResult>('firstdays.json', s),
-  network: (s: Scenario, options: NetworkOptions) => (live() ? post<NetworkResult>('/api/network', { scenario: s, options }) : demoFor<NetworkResult>('network.json', s)),
-  constellation: (s: Scenario, options: ConstellationOptions) => (live() ? post<ConstellationResult>('/api/constellation', { scenario: s, options }) : demoFor<ConstellationResult>('constellation.json', s)),
-  celestrak: (norad: number) =>
-    live() ? get<{ name: string; line1: string; line2: string; source: string; retrieved_utc: string }>(`/api/celestrak/${norad}`) : needEngine(),
-  validation: () => (live() ? get<ValidationReport>('/api/validation') : demo<ValidationReport>('validation.json')),
-  exportUrl: (id: string, fmt: string) => (live() ? u(`/api/runs/${id}/export/${fmt}`) : `./demo/runs/${id}/export.${fmt}`),
-}
-
-/** Poll a job until it finishes. Calls onProgress on every poll. */
-export async function waitForJob(jobId: string, onProgress?: (j: Job) => void, intervalMs = 400): Promise<Job> {
+export async function waitFor(job: string, onProgress: (j: Job) => void): Promise<string> {
   for (;;) {
-    const j = await api.job(jobId)
-    onProgress?.(j)
-    if (j.status === 'done') return j
-    if (j.status === 'cancelled') throw new ApiError(499, 'Stopped. Nothing was saved.')
-    if (j.status === 'error') throw new ApiError(500, j.error || 'Simulation failed')
-    await new Promise((r) => setTimeout(r, intervalMs))
+    const j = await get<Job>(`/api/jobs/${job}`)
+    onProgress(j)
+    if (j.status === 'done') return j.result_id!
+    if (j.status !== 'running') throw new ApiError(500, j.error ?? 'The simulation stopped')
+    await new Promise((r) => setTimeout(r, 300))
   }
+}
+
+// ------------------------------------------------------------------ designs: opened from files, saved in the browser or with the engine
+export async function openFile(text: string): Promise<{ design: Scenario; notes: string[] }> {
+  let data: any
+  try { data = load(text) } catch { throw new Error('This file could not be read. It should be a saved design, as YAML or JSON.') }
+  const satsheet = data?.marginPolicy && data?.components || String(data?.format ?? '').startsWith('satsheet')
+  if (BASE !== null || satsheet) {
+    const r = await read<{ scenario: Scenario; notes: { text: string }[] }>(await ask('/api/import', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: text }))
+    return { design: upgradeScenario(r.scenario), notes: r.notes.map((n) => n.text) }
+  }
+  if (!data?.spacecraft || !data?.orbit) throw new Error('This file is not a satellite design.')
+  return { design: upgradeScenario(data), notes: [] }
+}
+export const designFile = (s: Scenario) => dump(s, { noRefs: true, lineWidth: 120 })
+export const fileName = (s: Scenario, ext: string) => `${s.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'satellite'}.${ext}`
+
+export interface Saved { id: string; name: string }
+const STORE = 'ab.scenarios'
+type Local = Saved & { description: string; modified: string; scenario: Scenario }
+const local = (): Local[] => { try { return JSON.parse(localStorage.getItem(STORE) ?? '[]') } catch { return [] } }
+export const savedDesigns = async (): Promise<Saved[]> => (BASE !== null ? get<Saved[]>('/api/scenarios') : local().map(({ id, name }) => ({ id, name })))
+export async function openSaved(id: string): Promise<Scenario> {
+  const s = BASE !== null ? await get<Scenario>(`/api/scenarios/${encodeURIComponent(id)}`) : local().find((x) => x.id === id)?.scenario
+  if (!s) throw new Error('That design is no longer saved here.')
+  return upgradeScenario(s)
+}
+export async function saveDesign(s: Scenario): Promise<void> {
+  if (BASE !== null) { await post('/api/scenarios', s); return }
+  const id = fileName(s, 'x').slice(0, -2)
+  localStorage.setItem(STORE, JSON.stringify([{ id, name: s.name, description: s.description, modified: new Date().toISOString(), scenario: s }, ...local().filter((x) => x.id !== id)]))
+}
+export async function deleteDesign(id: string): Promise<void> {
+  if (BASE !== null) { await read(await fetch(`${BASE}/api/scenarios/${encodeURIComponent(id)}`, { method: 'DELETE' })); return }
+  localStorage.setItem(STORE, JSON.stringify(local().filter((x) => x.id !== id)))
+}
+export function download(name: string, data: string | Blob, type = 'text/plain') {
+  const a = document.createElement('a'), url = URL.createObjectURL(typeof data === 'string' ? new Blob([data], { type }) : data)
+  a.href = url; a.download = name; a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
 }
