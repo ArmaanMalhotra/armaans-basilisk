@@ -1,8 +1,8 @@
 schema_version: 1.0.0
-name: PULSE-A-like 3U, sun-synchronous, laser downlink over Chicago
+name: 3U laser satellite, sun-synchronous, downlink over Chicago
 description: >
-  Illustrative 3U CubeSat inspired by UChicago's PULSE-A laser-communication mission.
-  The numbers are placeholders, not team data - replace them with your own power budget.
+  Illustrative 3U CubeSat with a laser terminal.
+  The numbers are placeholders - replace them with your own power budget.
   Sun-pointing with two deployable wings; the laser payload runs during ground passes (shed below 45 %
   charge) and housekeeping + science data go down over a 9.6 kbit/s UHF radio.
   Wiring and battery losses are textbook values.
@@ -23,7 +23,7 @@ orbit:
   ltan_hours: 10.5
   true_anomaly_deg: 0
 spacecraft:
-  name: PULSE-A-like
+  name: 3U laser satellite
   form_factor: 3U
   mass_kg: 4.0
   inertia_kg_m2: [[0.0335, 0, 0], [0, 0.0335, 0], [0, 0, 0.0067]]

@@ -38,7 +38,7 @@ class NotInBrowser(ValueError):
 # ------------------------------------------------------------------------------------------------- messages
 class Payload:
     def __init__(self, **k):
-        self.__dict__.update(k)
+        self.__dict__ = k
 
 
 class Msg:
@@ -99,6 +99,8 @@ class Recorder:
             raise AttributeError(name)
         if self._rows and not hasattr(self._rows[0], name):
             raise AttributeError(name)
+        if self._rows and type(self._rows[0]) is Access:
+            return Access.column(self._rows, name)
         return np.array([getattr(r, name) for r in self._rows], dtype=float)
 
 
@@ -148,6 +150,14 @@ def _dcm(s):
     return ((1 + 8 * (-y * y - z * z) / d, (8 * x * y + k * z) / d, (8 * x * z - k * y) / d),
             ((8 * x * y - k * z) / d, 1 + 8 * (-x * x - z * z) / d, (8 * y * z + k * x) / d),
             ((8 * x * z + k * y) / d, (8 * y * z - k * x) / d, 1 + 8 * (-x * x - y * y) / d))
+
+
+def _turned(p, sigma):
+    """[BN] of a message, worked out once however many models read it."""
+    d = p.__dict__
+    if "_bn" not in d:
+        d["_bn"] = _dcm(sigma)
+    return d["_bn"]
 
 
 def _mrp(c):
@@ -202,11 +212,18 @@ def _moon(T):
     return _of_date_to_j2000((r * x, r * (math.cos(eps) * y - math.sin(eps) * z), r * (math.sin(eps) * y + math.cos(eps) * z)), T)
 
 
-def _earth_matrix(d):
-    """J2000 -> IAU_EARTH, the frame Basilisk's pck00010 kernel uses."""
+def _earth_pole(d):
+    """Sines and cosines of the pole's direction, which moves by less than 1e-10 rad a minute."""
     T = d / 36525.0
-    a, b, w = math.radians(90 - 0.641 * T), math.radians(0.557 * T), math.radians((190.147 + 360.9856235 * d) % 360)
-    ca, sa, cb, sb, cw, sw = math.cos(a), math.sin(a), math.cos(b), math.sin(b), math.cos(w), math.sin(w)
+    a, b = math.radians(90 - 0.641 * T), math.radians(0.557 * T)
+    return math.cos(a), math.sin(a), math.cos(b), math.sin(b)
+
+
+def _earth_matrix(d, pole):
+    """J2000 -> IAU_EARTH, the frame Basilisk's pck00010 kernel uses."""
+    ca, sa, cb, sb = pole
+    w = math.radians((190.147 + 360.9856235 * d) % 360)
+    cw, sw = math.cos(w), math.sin(w)
     return ((cw * ca - sw * cb * sa, cw * sa + sw * cb * ca, sw * sb), (-sw * ca - cw * cb * sa, -sw * sa + cw * cb * ca, cw * sb),
             (sb * sa, -sb * ca, cb))
 
@@ -227,10 +244,10 @@ class Spice(Module):
         d = self.d0 + t / 86400
         if self.t_far is None or t - self.t_far >= 60:  # the Sun and Moon barely move in a minute
             self.t_far = t
-            self.sun, self.moon = _sun(d, d / 36525), _moon(d / 36525)
+            self.sun, self.moon, self.pole = _sun(d, d / 36525), _moon(d / 36525), _earth_pole(d)
             self.planetStateOutMsgs[1].write(Payload(PositionVector=self.sun, VelocityVector=(0.0, 0.0, 0.0)))
             self.planetStateOutMsgs[2].write(Payload(PositionVector=self.moon, VelocityVector=(0.0, 0.0, 0.0)))
-        self.planetStateOutMsgs[0].write(Payload(PositionVector=(0.0, 0.0, 0.0), VelocityVector=(0.0, 0.0, 0.0), J20002Pfix=_earth_matrix(d)))
+        self.planetStateOutMsgs[0].write(Payload(PositionVector=(0.0, 0.0, 0.0), VelocityVector=(0.0, 0.0, 0.0), J20002Pfix=_earth_matrix(d, self.pole)))
 
 
 class Body:
@@ -239,7 +256,7 @@ class Body:
 
     def useSphericalHarmonicsGravityModel(self, path, degree):
         if degree > 2:
-            raise NotInBrowser("Spherical-harmonic gravity needs the full engine. Choose J2 gravity here, or install the engine (About page).")
+            raise NotInBrowser("Detailed gravity needs the full engine on your computer. Choose J2 gravity to fly it here.")
         self.model = "j2"
 
 
@@ -341,7 +358,7 @@ class Spacecraft(Module):
         if self.attRefInMsg.isWritten():
             m = self.attRefInMsg()
             self.sigma = tuple(m.sigma_RN)
-            self.w = _mat(_dcm(self.sigma), m.omega_RN_N)
+            self.w = _mat(_turned(m, self.sigma), m.omega_RN_N)
         self._out(now)
 
     def _tumble(self, h):
@@ -429,6 +446,56 @@ class Eclipse(Module):
             out.write(Payload(illuminationFactor=light, shadowFactor=light), now)
 
 
+class Access:
+    """Where a satellite stands in the sky of a site. Most of the time it is below the horizon and nothing asks, so this is
+    worked out on the first question, and for a whole flight at once when the results are collected."""
+
+    def __init__(self, site, m, r):
+        self.site, self.m, self.r = site, m, r
+
+    def __getattr__(self, name):
+        if name not in ("elevation", "azimuth", "slantRange", "hasAccess"):
+            raise AttributeError(name)
+        g = self.site
+        d = _sub(_mat(self.m, self.r), g.r_P)
+        rng = _norm(d)
+        self.slantRange = rng
+        self.elevation = math.asin(max(-1.0, min(1.0, _dot(d, g.up) / rng)))
+        self.azimuth = math.atan2(_dot(d, g.east), -_dot(d, g.south))
+        self.hasAccess = int(self.elevation >= g.minimumElevation)
+        return self.__dict__[name]
+
+    _last: tuple = (None, None)  # every site sees the same satellite, so its Earth-fixed track is kept for the next one
+
+    @classmethod
+    def column(cls, rows, name):
+        g, key = rows[0].site, (len(rows), id(rows[0].m), id(rows[-1].m), id(rows[-1].r))
+        if cls._last[0] != key:
+            cls._last = (key, np.einsum("nij,nj->ni", np.array([x.m for x in rows]), np.array([x.r for x in rows])))
+        d = cls._last[1] - np.array(g.r_P)
+        rng = np.sqrt(np.einsum("ni,ni->n", d, d))
+        if name == "slantRange":
+            return rng
+        if name == "azimuth":
+            return np.arctan2(d @ np.array(g.east), -(d @ np.array(g.south)))
+        el = np.arcsin(np.clip(d @ np.array(g.up) / rng, -1.0, 1.0))
+        return el if name == "elevation" else (el >= g.minimumElevation).astype(float)
+
+
+class Site:
+    """Inertial position of a place on the ground, worked out when it is first asked for."""
+
+    def __init__(self, m, r_P):
+        self.m, self.r_P = m, r_P
+
+    def __getattr__(self, name):
+        if name not in ("r_LN_N", "r_LP_N"):
+            raise AttributeError(name)
+        m, q = self.m, self.r_P
+        self.r_LN_N = self.r_LP_N = tuple(m[0][i] * q[0] + m[1][i] * q[1] + m[2][i] * q[2] for i in range(3))
+        return self.r_LN_N
+
+
 class GroundLocation(Module):
     def __init__(self):
         super().__init__()
@@ -447,16 +514,10 @@ class GroundLocation(Module):
         self.accessOutMsgs.append(Msg())
 
     def UpdateState(self, now):
-        m = self.planetInMsg().J20002Pfix
-        turn = lambda q: tuple(m[0][i] * q[0] + m[1][i] * q[1] + m[2][i] * q[2] for i in range(3))  # noqa: E731  Earth-fixed -> inertial
-        site = turn(self.r_P)
-        self.currentGroundStateOutMsg.write(Payload(r_LN_N=site, r_LP_N=site), now)
+        m = self.planetInMsg.msg.payload.J20002Pfix
+        self.currentGroundStateOutMsg.write(Site(m, self.r_P))
         for sc, out in zip(self.scs, self.accessOutMsgs):
-            d = _mat(m, _sub(sc.payload.r_BN_N, site))
-            rng = _norm(d)
-            el = math.asin(max(-1.0, min(1.0, _dot(d, self.up) / rng)))
-            out.write(Payload(elevation=el, azimuth=math.atan2(_dot(d, self.east), -_dot(d, self.south)), slantRange=rng,
-                              hasAccess=int(el >= self.minimumElevation)), now)
+            out.write(Access(self, m, sc.payload.r_BN_N))
 
 
 class SimpleNav(Module):
@@ -496,7 +557,8 @@ class LocationPointing(Module):
     def UpdateState(self, now):
         r = self.scTransInMsg().r_BN_N
         at = self.celBodyInMsg().r_BdyZero_N if self.celBodyInMsg.isLinked() else self.locationInMsg().r_LN_N
-        B = _dcm(self.scAttInMsg().sigma_BN)
+        a = self.scAttInMsg()
+        B = _turned(a, a.sigma_BN)
         u, p = _mat(B, _unit(_sub(at, r))), _unit(self.pHat_B)
         c = max(-1.0, min(1.0, _dot(u, p)))
         ax = _cross(u, p)
@@ -542,7 +604,7 @@ class AttRefCorrection(Module):
 
     def UpdateState(self, now):
         m, K = self.attRefInMsg(), _dcm(self.sigma_BcB)
-        R = _dcm(m.sigma_RN)
+        R = _turned(m, m.sigma_RN)
         out = tuple(tuple(sum(K[k][i] * R[k][j] for k in range(3)) for j in range(3)) for i in range(3))
         self.attRefOutMsg.write(Payload(sigma_RN=_mrp(out), omega_RN_N=m.omega_RN_N, domega_RN_N=m.domega_RN_N), now)
 
@@ -564,7 +626,8 @@ class _Node(Module):
         self.nodeStatusInMsg, self.nodePowerOutMsg = Reader(), Msg()
 
     def on(self):
-        return not self.nodeStatusInMsg.isWritten() or self.nodeStatusInMsg().deviceStatus
+        m = self.nodeStatusInMsg.msg
+        return m is None or not m.written or m.payload.deviceStatus
 
 
 class SolarPanel(_Node):
@@ -582,15 +645,18 @@ class SolarPanel(_Node):
             p = self.stateInMsg()
             s = _sub(self.sunInMsg().PositionVector, p.r_BN_N)
             d = _norm(s)
-            c = _dot(self.normal, _mat(_dcm(p.sigma_BN), s)) / d
+            c = _dot(self.normal, _mat(_turned(p, p.sigma_BN), s)) / d
             if c > 0:
                 w = SOLAR_FLUX * (AU / d) ** 2 * self.panelArea * self.panelEfficiency * c * light
         self.nodePowerOutMsg.write(Payload(netPower=w), now)
 
 
 class PowerSink(_Node):
+    def Reset(self, now):
+        self.states = Payload(netPower=0.0), Payload(netPower=float(self.nodePowerOut))
+
     def UpdateState(self, now):
-        self.nodePowerOutMsg.write(Payload(netPower=float(self.nodePowerOut) if self.on() else 0.0), now)
+        self.nodePowerOutMsg.write(self.states[1 if self.on() else 0], now)
 
 
 class Battery(Module):
@@ -606,16 +672,16 @@ class Battery(Module):
 
     def UpdateState(self, now):
         t = now * 1e-9
-        net = sum(m.payload.netPower for m in self.nodes if m.written)
+        net = 0.0
+        for m in self.nodes:
+            if m.written:
+                net += m.payload.netPower
         self.level = min(float(self.storageCapacity), max(0.0, self.level + net * (t - self.t)))
         self.t = t
         self.batPowerOutMsg.write(Payload(storageLevel=self.level, storageCapacity=float(self.storageCapacity), currentNetPower=net), now)
 
 
 # ------------------------------------------------------------------------------------------------- simulation loop
-on_progress = None  # called with (simulated seconds, total seconds) a few times a second of work
-
-
 class Sim:
     def __init__(self):
         self.models, self.events = [], []
@@ -637,26 +703,34 @@ class Sim:
         for m in self.order:
             m.Reset(0)
         self.next, self.TotalSim = 0, types.SimpleNamespace(CurrentNanos=0)
+        # recorders come last. Those that keep every step are filled here, without a call each
+        self.kept, self.ticks = [], []
+        while self.order and isinstance(self.order[-1], Recorder) and self.order[-1]._every <= self.step:
+            rec = self.order.pop()
+            rec._t = self.ticks
+            self.kept.append((rec._msg, rec._rows.append))
 
     def ConfigureStopTime(self, ns):
         self.stop = int(ns)
 
     def ExecuteSimulation(self):
-        run = [m.UpdateState for m in self.order]
+        run, kept, tick, events = [m.UpdateState for m in self.order], self.kept, self.ticks.append, self.events
         for k in range(self.next, self.stop // self.step + 1):  # carries on from where the last call stopped
             self.next = k + 1
             now = self.TotalSim.CurrentNanos = k * self.step
             for f in run:
                 f(now)
-            if any(now % every == 0 and hit(self) for every, hit in self.events):
-                return
-            if on_progress and k % 500 == 0:
-                on_progress(now * 1e-9, self.stop * 1e-9)
+            tick(now)
+            for msg, add in kept:
+                add(msg.payload)
+            for every, hit in events:
+                if now % every == 0 and hit(self):
+                    return
 
 
 def _missing(name):
     def make(*a, **k):
-        raise NotInBrowser("Reaction-wheel runs need the full engine. Set control to 'ideal', or install the engine (About page).")
+        raise NotInBrowser("Reaction wheels need the full engine on your computer. Choose ideal pointing to fly it here.")
     make.__name__ = name
     return make
 

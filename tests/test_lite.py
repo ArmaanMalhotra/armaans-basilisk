@@ -112,6 +112,69 @@ def test_the_page_can_call_the_api_without_a_server(tmp_path):
     assert out["missing"] == [404, 404, 404] and out["left"] == []
 
 
+STUDY = SCRIPT + """
+from armaans_basilisk import insight, storage
+ex = json.load(sys.stdin)
+_, job = ask("POST", "/api/runs", ex)
+rid = ask("GET", "/api/jobs/" + job["job_id"])[1]["result_id"]
+stages, batches, study = [], 0, browser.Study(rid)
+while True:
+    want = json.loads(study.next())
+    if not want:
+        break
+    batches += 1
+    if batches == 3:  # the page was reloaded: carry on with what was kept
+        study = browser.Study(rid)
+        assert json.loads(study.next()) == want
+    got = []
+    for a in want["args"]:
+        got.append(browser.work(want["fn"], a))
+        study.tick(len(got), len(want["args"]))
+    stages.append(ask("GET", f"/api/runs/{rid}/study")[1]["progress"]["stage"])
+    study.give("[" + ",".join(got) + "]")
+whole = insight.study(study.sc, study.meta["summary"], lambda fn, args, progress=None: [json.loads(browser.work(fn.__name__, json.dumps(a))) for a in args], browser._server._save_case)
+print(json.dumps(dict(split=storage.load_study(rid), whole=whole, stages=stages, batches=batches, left=study.file.exists()), default=float))
+"""
+
+
+def test_a_study_flown_in_batches_gives_the_same_answer(tmp_path):
+    """The page hands each batch of flights to helpers. The result must be what one uninterrupted study gives."""
+    d = yaml.safe_load(next((ROOT / "armaans_basilisk" / "demos").glob("5*.yaml")).read_text())
+    d["simulation"].update(duration_hours=6, step_s=20)
+    d["monte_carlo"] = {"runs": 4}
+    out = in_browser_version(STUDY, tmp_path, d)
+    for x in (out["split"], out["whole"]):
+        for c in x["cases"]:
+            c.pop("run_id")
+    assert out["split"] == out["whole"]
+    assert out["split"]["done"] and out["split"]["fix"]["to"] and out["split"]["chance_fix"]["runs"] == 4 and not out["left"]
+    assert list(dict.fromkeys(out["stages"])) == ["fix", "cases", "chance", "chance_fix", "stations", "review"]
+
+
+DEMO = SCRIPT + """
+from armaans_basilisk import insight
+from armaans_basilisk.engine import run_scenario
+from armaans_basilisk.schema import Scenario
+sc = Scenario.model_validate(json.load(sys.stdin))
+s = run_scenario(sc, light=True).summary
+print(json.dumps(dict(summary=s, problem=insight.problem(sc, s, insight.lifetime(sc))), default=float))
+"""
+
+
+@pytest.mark.parametrize("f", sorted((ROOT / "armaans_basilisk" / "demos").glob("*.yaml")), ids=lambda f: f.stem)
+def test_whole_demos_agree_with_basilisk(f, tmp_path):
+    """The site says a browser flight is within 1 % of Basilisk on the demos. Here is where that is checked: against the
+    saved Basilisk results, which test_demos.py checks in turn."""
+
+    real = json.loads((ROOT / "frontend/tests/fixtures/demo_results.json").read_text())[f.stem]["summary"]
+    got = in_browser_version(DEMO, tmp_path, yaml.safe_load(f.read_text()))
+    size = max(real["orbit_avg_consumed_W"], real["orbit_avg_generated_W"])
+    for k, v in real.items():
+        if k in got["summary"] and isinstance(v, (int, float)) and not isinstance(v, bool):
+            slack = 0.01 * size if k.endswith("_W") else 0.01 if "soc" in k or "fraction" in k else 0.01 * abs(v)
+            assert got["summary"][k] == pytest.approx(v, abs=max(slack, 1e-6)), k
+
+
 def test_the_engine_pack_is_complete(tmp_path):
     """Everything the page needs is in engine.zip: run a design from the unpacked copy alone."""
     import zipfile
@@ -119,14 +182,15 @@ def test_the_engine_pack_is_complete(tmp_path):
     sys.path.insert(0, str(ROOT / "scripts"))
     import build_browser_engine as pack
 
-    pack.OUT = tmp_path / "engine.zip"
-    pack.main()
-    zipfile.ZipFile(pack.OUT).extractall(tmp_path / "engine")
+    pack.pack(tmp_path / "engine.zip")
+    zipfile.ZipFile(tmp_path / "engine.zip").extractall(tmp_path / "engine")
     names = {p.name for p in (tmp_path / "engine").iterdir()}
     assert names == {"armaans_basilisk", "bsk_utilities", "sgp4"}
     script = f"import sys; sys.path.insert(0, {str(tmp_path / 'engine')!r})\n" + SCRIPT + """
 import armaans_basilisk
 assert "engine" in armaans_basilisk.__file__
+from armaans_basilisk import insight  # reads the list of ground stations
+assert insight.STATIONS
 print(json.dumps(ask("GET", "/api/health")[1]))
 """
     assert in_browser_version(script, tmp_path / "home")["status"] == "ok"

@@ -1,12 +1,13 @@
 # Every piece of interface text
 
-Made by `scripts/interface_text.py`. 4308 words. … marks a number or name filled in later.
+Made by `scripts/interface_text.py`. 4431 words. … marks a number or name filled in later.
 
 ## App.tsx
 
 - Opened ….
 - That link could not be read.
 - It could not be flown. …
+- Opening the file…
 - Saved. It is under Open.
 - Saved in this browser, under Open.
 - It could not be saved. Download the design file instead.
@@ -46,42 +47,57 @@ Made by `scripts/interface_text.py`. 4308 words. … marks a number or name fill
 
 - … -m venv basilisk
 - armaans-basilisk serve
-- Fly your own design
+- This design needs the engine
 - Install the engine
-- This needs a computer, because the engine does not run on a phone.
-- Your design is kept here.
-- Watch the original
-- Download the design file
-- Your own designs need the free engine on your computer.
+- This page cannot fly …. The free engine on your computer can. Your design is kept here.
+- Your designs fly in this page already. The free engine on your computer uses Basilisk itself, and adds reaction wheels and a full gravity map.
+- Open this page on a computer to install it.
 - Your computer
 - Windows
 - Mac or Linux
 - Copied
 - Copy the commands
+- Download the design file
 - Paste them into
 - Command Prompt
 - Terminal
+- Watch the original
 - How accurate is this?
-- The numbers in View come from Basilisk, a simulator from the University of Colorado Boulder.
+- The numbers in View come from Basilisk
+- The examples were flown with Basilisk
+- Your own designs fly in your browser, on a copy of Basilisk’s models. On the five examples the two agree within 1%.
 - Read the full report
-- The numbers in Build are quick estimates, within 10% on the demos.
+- The numbers in Build are quick estimates, within 10% on the examples.
 - It is for early design. Heat, radiation, structure and interference are left out.
 - About
 - Test a satellite idea before you buy hardware. Free and open source.
 - It is an independent project built on
 - Basilisk
+- Pyodide
 - See the code on GitHub
 
 ## api.ts
 
 - The engine answered with error …
-- This needs the engine on your computer.
 - The engine did not answer. Is it still running?
 - The simulation stopped
 - This file could not be read. It should be a saved design, as YAML or JSON.
-- Opening a Satsheet project needs the engine on your computer.
 - This file is not a satellite design.
 - That design is no longer saved here.
+
+## engine.ts
+
+- The simulator could not start here: …. Reload the page to try again.
+- this browser may be too old
+- GET
+
+## engine.worker.ts
+
+- the simulator’s files could not be reached
+- the simulator’s files could not be downloaded
+- …pyodide.mjs
+- IDBRequest
+- GET
 
 ## build/BuildPage.tsx
 
@@ -96,6 +112,7 @@ Made by `scripts/interface_text.py`. 4308 words. … marks a number or name fill
 - Simple
 - Advanced
 - View this satellite
+- Getting the simulator, …%
 - Flying it, …%
 - Opening the view
 
@@ -134,6 +151,7 @@ Made by `scripts/interface_text.py`. 4308 words. … marks a number or name fill
 - Very light for this size.
 - Layout
 - On the body
+- One wing
 - Two wings
 - Four wings
 - Total area
@@ -530,6 +548,7 @@ Made by `scripts/interface_text.py`. 4308 words. … marks a number or name fill
 - Working out the verdict…
 - Testing fixes…
 - Only the laser’s power and aim are simulated.
+- Flown in your browser, on a copy of Basilisk.
 - Test runs: …
 - What if
 - As designed
@@ -643,6 +662,7 @@ Made by `scripts/interface_text.py`. 4308 words. … marks a number or name fill
 - The battery is a plain store of energy. Panels only age if you ask. Air density can be off by a factor of two.
 - Left out
 - Heat, radiation, parts shading each other, radio interference and station booking.
+- Your browser flew this on a copy of Basilisk’s models. On the five examples the two agree within 1%.
 - Every model
 - this app’s own rules
 - Validation report
@@ -723,8 +743,11 @@ Made by `scripts/interface_text.py`. 4308 words. … marks a number or name fill
 
 ## view/result.ts
 
+- browser stand-in
+- Promise
 - This result could not be loaded. Check your connection.
 - …….json
+- This flight is no longer kept here. Go back to Build to fly it again.
 
 ## Advanced settings (settings.json)
 
@@ -923,7 +946,7 @@ Made by `scripts/interface_text.py`. 4308 words. … marks a number or name fill
 ## Demos
 
 - **6U Earth imager**: Photographs a dozen cities by day, more than its radio can send. Illustrative numbers.
-- **3U laser link**: Inspired by UChicago's PULSE-A. Placeholder numbers, not team data.
+- **Starlink-style satellite**: Size and orbit from SpaceX's Starlink V1.5. The power numbers are our guess.
 - **3U tumbling after launch**: Just released and spinning. Can it stay alive until someone takes control? Illustrative numbers.
 - **100 kg radar satellite**: Runs its radar over the whole daylight side, more than its panels can feed. Illustrative numbers.
 - **3U with a flat battery**: A radio relay that is always on, with cells on its body only. Illustrative numbers.

@@ -11,6 +11,7 @@ const yaml: Plugin = { name: 'yaml', transform: (code, id) => (id.endsWith('.yam
 export default defineConfig({
   plugins: [yaml, react()],
   base: './',
+  worker: { format: 'es' },  // engine.worker.ts loads Python with import()
   build: { outDir: process.env.OUT_DIR || '../armaans_basilisk/static', emptyOutDir: true, chunkSizeWarningLimit: 900 },
   server: { proxy: { '/api': 'http://127.0.0.1:8765' }, fs: { allow: ['..'] } },
 })

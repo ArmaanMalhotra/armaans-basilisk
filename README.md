@@ -2,7 +2,7 @@
 
 Will your satellite idea work, and if not, what would fix it? Build a small satellite in the browser, fly it in a real physics simulation, and read the answer in one sentence.
 
-**[Open the site](https://armaanmalhotra.github.io/armaans-basilisk/)** and pick one of five demos. Nothing to install.
+**[Open the site](https://armaanmalhotra.github.io/armaans-basilisk/)** pick one of five examples, change anything and fly it. Nothing to install.
 
 ![Build: change the satellite and watch it react](docs/redesign/screenshots/readme-build.png)
 ![View: the verdict, a tested fix, and the flight](docs/redesign/screenshots/readme-view.png)
@@ -16,7 +16,7 @@ Will your satellite idea work, and if not, what would fix it? Build a small sate
 | Demo | What happens |
 |---|---|
 | 6U Earth imager | It photographs more than its radio can send |
-| 3U laser link | It works, after UChicago's PULSE-A idea |
+| Starlink-style satellite | It works. Size and orbit are Starlink V1.5's, the power numbers are guesses |
 | Tumbling after launch | It survives with only the basics on |
 | Radar satellite | The radar uses more power than the panels make |
 | Flat battery | Panels on the body alone are not enough |
@@ -25,7 +25,11 @@ The numbers are illustrative, with sources in the design files. They are not any
 
 ## Fly your own design
 
-The website can change any design, but flying it needs the free engine on your computer. You need Python 3.10 to 3.13.
+Change any example on [the site](https://armaanmalhotra.github.io/armaans-basilisk/) and press **View this satellite**. It flies in your browser, usually in under 15 seconds. A suggested fix follows, and the test runs finish in the background. Nothing is uploaded: there is no server, and your designs stay in your browser.
+
+The browser flies a Python copy of the Basilisk models this project uses. On the five examples it is within 1 % of Basilisk itself, and a test checks that. It cannot fly reaction wheels or the full gravity map.
+
+For those, or for Basilisk itself, run the free engine on your computer. You need Python 3.10 to 3.13.
 
 ```bash
 python3 -m venv basilisk
@@ -34,7 +38,7 @@ pip install https://github.com/ArmaanMalhotra/armaans-basilisk/archive/refs/head
 armaans-basilisk serve
 ```
 
-The last command opens the website connected to your engine. Your designs stay on your computer. Safari blocks this connection, so use Chrome, Edge or Firefox.
+The last command opens the website connected to your engine. Safari blocks this connection, so use Chrome, Edge or Firefox.
 
 To work on the code, clone the repository, run `pip install -e ".[dev]"`, then `cd frontend && npm ci && npm run build` (Node 20 or newer). `armaans-basilisk serve` then shows your own build at http://127.0.0.1:8765.
 
@@ -42,7 +46,7 @@ To work on the code, clone the repository, run `pip install -e ".[dev]"`, then `
 
 The physics is [Basilisk](https://hanspeterschaub.info/basilisk/), a simulator from the University of Colorado Boulder. It covers gravity, air drag, sunlight and shadow, pointing, power and station contact. This project adds the design form, data storage and downlink, failures, random runs, the verdict and the fix finder.
 
-A finished flight is followed by up to three rounds of extra flights: larger and smaller values of the setting behind the problem, 100 runs with small random changes, and one run each with a failed panel and a lost station. The page fills in as they finish, usually within three minutes.
+A finished flight is followed by up to three rounds of extra flights: larger and smaller values of the setting behind the problem, 100 runs with small random changes, and one run each with a failed panel and a lost station. The page fills in as they finish. That takes a few minutes, and longer in a browser on a small computer. Phones and computers with few cores fly 30 random runs instead of 100.
 
 ## Command line
 
@@ -50,7 +54,7 @@ Everything the older ten-tab site did is still here:
 
 ```bash
 armaans-basilisk run armaans_basilisk/examples/06_eo_6u_imaging_downlink.yaml --csv out.csv --czml out.czml
-armaans-basilisk mc  armaans_basilisk/examples/01_pulse_a_like_3u_sso.yaml
+armaans-basilisk mc  armaans_basilisk/examples/01_3u_laser_sso.yaml
 armaans-basilisk review    armaans_basilisk/examples/07_6u_sun_pointing_with_turns.yaml --out review.html
 armaans-basilisk licensing armaans_basilisk/examples/07_6u_sun_pointing_with_turns.yaml
 armaans-basilisk firstdays armaans_basilisk/examples/08_rideshare_first_days_3u.yaml
@@ -71,7 +75,7 @@ Your designs and results are saved under `~/ArmaansBasilisk`. Set
 
 | File | What it shows |
 |---|---|
-| `01_pulse_a_like_3u_sso.yaml` | 3U, sun-synchronous, Sun-pointing. A laser payload runs during passes and is shed at low charge; UHF downlink. Includes Monte Carlo and a battery × panel sweep. |
+| `01_3u_laser_sso.yaml` | 3U, sun-synchronous, Sun-pointing. A laser payload runs during passes and is shed at low charge; UHF downlink. Includes Monte Carlo and a battery × panel sweep. |
 | `02_6u_nadir_body_panels.yaml` | 6U with nadir pointing and body-mounted panels. |
 | `03_3u_reaction_wheels.yaml` | Closed-loop reaction-wheel attitude control and wheel power. |
 | `04_tumbling_safe_mode.yaml` | Uncontrolled tumble: does the power budget survive safe mode? |
@@ -100,7 +104,7 @@ The numbers are illustrative placeholders, not any team's real data.
 ## Limitations
 
 * Not flight software and not flight-qualified. Use it for design-phase estimates, with margin.
-* The readouts on Build are quick estimates made in the browser. For the five demos they are within 10 % of Basilisk (`frontend/tests/unit/estimate.test.ts`). Everything on View comes from Basilisk.
+* The readouts on Build are quick estimates made in the browser. For the five demos they are within 10 % of Basilisk (`frontend/tests/unit/estimate.test.ts`). On View, the examples and flights from your own engine come from Basilisk. Designs flown in the browser come from a copy of its models: the Sun and Moon from short formulas, J2 gravity, and ideal pointing (`tests/test_lite.py` compares the two).
 * The suggested fix changes one thing at a time. It is the smallest value tried that clears the problem and holds in 9 of 10 random runs, not the cheapest or the best overall.
 * The power model is first order: fixed conversion efficiencies, and no cell voltage, temperature or self-shadowing. Scenario files without a `power_losses` section have no losses, so their margins are optimistic. The design review covers end of life with two factors you choose.
 * The link budget uses a simple antenna pattern and no interference. Replace it with your measured pattern before you commit.
@@ -137,13 +141,16 @@ frontend/ (React + TypeScript + Vite + Three.js)       ──HTTP──▶  arma
                                                                  └─ validation.py independent checks
 ```
 
-GitHub Pages hosts a static build. A workflow runs Basilisk on GitHub's runners to save the five demo flights (`scripts/build_demo.py`) and the validation report.
-The older pages are kept in `frontend/src/legacy/`, and an in-browser copy of the engine in `browser.py` and `lite.py`. Neither is part of the site.
+GitHub Pages hosts a static build. A workflow runs Basilisk on GitHub's runners to save the five example flights (`scripts/build_demo.py`) and the validation report.
+
+A visitor's own design flies in the page. `scripts/build_browser_engine.py` packs this Python code with [Pyodide](https://pyodide.org), which is Python built for browsers, into about 19 MB that the site serves itself. `lite.py` stands in for the compiled Basilisk, and `browser.py` answers the page as `server.py` would. `frontend/src/engine.worker.ts` runs one copy for the page and up to six more for the test runs, and keeps finished flights in the browser's own storage.
+
+To try that locally: `python scripts/build_browser_engine.py`, then `cd frontend && npm run build`, and open the page with `?demo` in its address. The older pages are kept in `frontend/src/legacy/` and are not part of the site.
 
 ## Credits & licence
 
-Apache-2.0 (see `LICENSE` and `NOTICE`). The physics is Basilisk (ISC licence). If you publish results, please cite:
+Apache-2.0 (see `LICENSE` and `NOTICE`). The website also ships Pyodide, unmodified, under MPL-2.0. The physics is Basilisk (ISC licence). If you publish results, please cite:
 P. W. Kenneally, S. Piggott, H. Schaub, "Basilisk: A Flexible, Scalable and Modular Astrodynamics Simulation
 Framework", *Journal of Aerospace Information Systems* 17(9):496–507, 2020, doi:10.2514/1.I010762.
 3D by Three.js (MIT). Coastlines from Natural Earth (public domain). Validation reference: Skyfield (MIT).
-This is an independent project, not affiliated with CU Boulder, LASP, Ansys/AGI or Sedaro.
+This is an independent project, not affiliated with CU Boulder, LASP, Ansys/AGI, Sedaro or SpaceX.

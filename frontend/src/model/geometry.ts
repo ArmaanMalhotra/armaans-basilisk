@@ -104,7 +104,7 @@ export function shape(s: Pick<Scenario, 'spacecraft'>): Shape {
     ids.forEach((id, j) => {
       const p = sp.solar_panels[id], [ax, sg] = spots[j % spots.length], hinge = ax === a ? b : a
       const share = p.area_m2 / Math.ceil((ids.length - (j % spots.length)) / spots.length), row = Math.floor(j / spots.length)
-      const width = d[hinge] * (Math.max(...d) > 0.5 ? 1.6 : 1), length = share / width  // larger satellites carry panels wider than the body edge
+      const width = d[hinge] * (Math.max(...d) > 0.5 && d[hinge] < 1 ? 1.6 : 1), length = share / width  // satellites of 50 to 200 kg carry panels wider than the body edge
       const root = add(axisVec(ax, sg * (d[ax] / 2 + d[ax] * 0.06 + row * length)), axisVec(n, sgn * (d[n] / 2 - 0.02 * d[n])))
       wings.push({ panel: id, name: p.name, root, dir: axisVec(ax, sg), normal: unit(p.normal_body), across: axisVec(hinge, 1), width, length, segments: Math.max(1, Math.round(length / width)) })
     })

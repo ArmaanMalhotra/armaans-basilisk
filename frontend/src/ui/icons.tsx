@@ -4,6 +4,7 @@ const I = ({ children, w = 40 }: { children: ReactNode; w?: number }) => <svg vi
 const cells = (x: number, y: number, w: number, h: number, n: number, v = false) => <><rect x={x} y={y} width={w} height={h} />{Array.from({ length: n - 1 }, (_, i) => (v ? <path key={i} d={`M${x} ${y + h * (i + 1) / n}h${w}`} /> : <path key={i} d={`M${x + w * (i + 1) / n} ${y}v${h}`} />))}</>
 export const icon = {
   body: <I><rect x="14" y="4" width="12" height="20" /><path d="M14 10.7h12M14 17.3h12M20 4v20" /></I>,
+  one: <I><rect x="8" y="7" width="8" height="14" />{cells(18, 9, 17, 10, 4)}</I>,
   two: <I><rect x="16" y="7" width="8" height="14" />{cells(3, 9, 11, 10, 3)}{cells(26, 9, 11, 10, 3)}</I>,
   four: <I><rect x="16.5" y="10.5" width="7" height="7" />{cells(5, 11, 10, 6, 3)}{cells(25, 11, 10, 6, 3)}{cells(17, 1.5, 6, 7.5, 2, true)}{cells(17, 19, 6, 7.5, 2, true)}</I>,
   same_time: <I><circle cx="20" cy="14" r="8" /><ellipse cx="20" cy="14" rx="3.4" ry="12.5" transform="rotate(8 20 14)" /><path d="M3 14h4M5 8l3 2M5 20l3-2" /></I>,

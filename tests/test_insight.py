@@ -15,6 +15,7 @@ from armaans_basilisk.geodesy import geodetic_to_ecef
 from armaans_basilisk.schema import Scenario
 
 DEMOS = sorted((Path(__file__).resolve().parents[1] / "armaans_basilisk/demos").glob("*.yaml"))
+LASER = DEMOS[0].parents[1] / "examples" / "01_3u_laser_sso.yaml"
 
 
 def demo(n, hours=None, step=None):
@@ -247,15 +248,16 @@ def test_the_attitude_is_right_from_the_first_instant():
     """The guidance used to need one step, so the first row was an arbitrary attitude, and its jump stayed on as a false turn rate."""
     from armaans_basilisk.engine import mrp_to_dcm, run_scenario
 
-    for n in (1, 2, 4, 5):
-        r = run_scenario(demo(n, 1.0))
+    laser = yaml.safe_load(LASER.read_text())  # the other one that faces the Sun
+    laser["simulation"]["duration_hours"] = 1.0
+    for n, faces in ((1, "sun"), (2, "nadir"), (4, "nadir"), (5, "nadir"), ("laser", "sun")):
+        r = run_scenario(Scenario.model_validate(laser) if n == "laser" else demo(n, 1.0))
         S = r.series
         C = mrp_to_dcm(S["sigma_BN"])
         turn = np.degrees(np.arccos(np.clip((np.einsum("nij,nij->n", C[1:], C[:-1]) - 1) / 2, -1, 1))) / np.diff(r.t)
         assert turn[0] < 0.2, n
         assert np.abs(turn[:60] - S["body_rate_deg_s"][1:61]).max() < 0.02, n
-        if n in (1, 2):
-            assert S["pointing_axis_sun_angle_deg"][0] < 0.05
+        assert S[f"pointing_axis_{faces}_angle_deg"][0] < 0.05, n
 
 
 def test_the_power_numbers_add_up():
@@ -323,7 +325,9 @@ def test_a_tumbling_camera_is_told_it_cannot_aim():
 
 
 def test_a_laser_out_of_reach_of_its_only_station_needs_another_station():
-    d = demo(2).model_dump(mode="json")
+    d = Scenario.model_validate(yaml.safe_load(LASER.read_text())).model_dump(mode="json")
+    d["spacecraft"]["loads"] = [x for x in d["spacecraft"]["loads"] if x["name"] != "science_sensor"]  # its data alone would need more than one more station
+    d["spacecraft"]["comms"]["housekeeping_kbps"] = 0.1
     d["orbit"] = {"type": "keplerian", "altitude_km": 500, "inclination_deg": 51.6}
     d["ground_stations"] = [{"name": "Svalbard", "lat_deg": 78.23, "lon_deg": 15.39}]
     d["spacecraft"]["comms"]["stations"] = None

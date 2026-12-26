@@ -1,6 +1,6 @@
-// Talks to the engine on this computer when there is one. Without one, only the saved demo results can be shown.
-import { load } from 'js-yaml'
-import { dump } from 'js-yaml'
+// Talks to the engine on this computer when there is one, and otherwise to the copy that runs in the browser (engine.ts).
+import { dump, load } from 'js-yaml'
+import { engineRequest } from './engine'
 import { upgradeScenario } from './model/scenario'
 import type { Job, Scenario } from './types'
 import settings from './model/settings.json' with { type: 'json' }
@@ -9,6 +9,7 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message) }
 }
 let BASE: string | null = null
+/** Is there an engine on this computer? */
 export const engineReady = () => BASE !== null
 const KEY = 'ab.engineUrl'
 
@@ -43,10 +44,7 @@ async function read<T>(r: Response): Promise<T> {
   const d = await r.json().catch(() => null)
   throw new ApiError(r.status, Array.isArray(d?.detail) ? d.detail.map(placed).join('. ') : typeof d?.detail === 'string' ? d.detail : `The engine answered with error ${r.status}`)
 }
-const ask = async (p: string, o?: RequestInit) => {
-  if (BASE === null) throw new ApiError(0, 'This needs the engine on your computer.')
-  return fetch(BASE + p, o).catch(() => { throw new ApiError(0, 'The engine did not answer. Is it still running?') })
-}
+const ask = async (p: string, o?: RequestInit) => (BASE === null ? engineRequest(p, o) : fetch(BASE + p, o).catch(() => { throw new ApiError(0, 'The engine did not answer. Is it still running?') }))
 export const get = async <T>(p: string) => read<T>(await ask(p))
 export const post = async <T>(p: string, body: unknown) => read<T>(await ask(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
 export const engineUrl = (p: string) => BASE + p
@@ -66,11 +64,10 @@ export async function openFile(text: string): Promise<{ design: Scenario; notes:
   let data: any
   try { data = load(text) } catch { throw new Error('This file could not be read. It should be a saved design, as YAML or JSON.') }
   const satsheet = data?.marginPolicy && data?.components || String(data?.format ?? '').startsWith('satsheet')
-  if (BASE !== null) {
-    const r = await read<{ scenario: Scenario; notes: { text: string }[] }>(await fetch(`${BASE}/api/import`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: text }))
+  if (BASE !== null || satsheet) {
+    const r = await read<{ scenario: Scenario; notes: { text: string }[] }>(await ask('/api/import', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: text }))
     return { design: upgradeScenario(r.scenario), notes: r.notes.map((n) => n.text) }
   }
-  if (satsheet) throw new Error('Opening a Satsheet project needs the engine on your computer.')
   if (!data?.spacecraft || !data?.orbit) throw new Error('This file is not a satellite design.')
   return { design: upgradeScenario(data), notes: [] }
 }

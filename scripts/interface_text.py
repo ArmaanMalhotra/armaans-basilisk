@@ -12,7 +12,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "frontend" / "src"
-FILES = ["App.tsx", "OpenMenu.tsx", "Panels.tsx", "api.ts", "build/BuildPage.tsx", "build/SimpleForm.tsx", "build/AdvancedForm.tsx", "build/Readouts.tsx", "build/SatelliteView.tsx",
+FILES = ["App.tsx", "OpenMenu.tsx", "Panels.tsx", "api.ts", "engine.ts", "engine.worker.ts", "build/BuildPage.tsx", "build/SimpleForm.tsx", "build/AdvancedForm.tsx", "build/Readouts.tsx", "build/SatelliteView.tsx",
          "ui/PlacePicker.tsx", "ui/controls.tsx", "model/defaults.ts", "model/simple.ts", "model/advanced.ts", "model/verdict.ts", "model/findings.ts", "three/buildScene.ts", "three/globeScene.ts",
          "view/ViewPage.tsx", "view/Globe.tsx", "view/Layers.tsx", "view/TimeBar.tsx", "view/Detail.tsx", "view/Chart.tsx", "view/Engineering.tsx", "view/result.ts"]
 STRING = re.compile(r"'((?:[^'\\\n]|\\.)*)'|\"((?:[^\"\\\n]|\\.)*)\"|`((?:[^`\\]|\\.)*)`")

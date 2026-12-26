@@ -14,7 +14,8 @@ This software uses the following third-party components:
   The online demo ships four of its plain-Python utility files (macros, orbitalMotion, RigidBodyKinematics, tleHandling)
   with their licence, inside engine/engine.zip.
 * sgp4 (Brandon Rhodes), MIT License. Its Python files are in engine/engine.zip too.
-* Pyodide, MPL 2.0, loaded from its own CDN by the online demo to run Python in the browser.
+* Pyodide 314.0.8, MPL 2.0, unmodified, with numpy (BSD), pydantic (MIT) and PyYAML (MIT). The website ships them in engine/ to
+  run Python in the visitor's browser. engine/LICENSES.txt lists every part and where its source is.
 * Three.js, MIT License. Copyright three.js authors.
 * Coastlines from Natural Earth, public domain.
 * React, MIT License. js-yaml, MIT License.

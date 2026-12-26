@@ -6,7 +6,8 @@ import { BODIES, CELLS, HOUSEKEEPING_KBPS, ORBITS, PAYLOADS, RADIOS, STORAGE_MB,
 import { outOfRange } from './limits'
 import { axisVec, blockInertia, bodyDims, faceArea, isPayload, payloadSide, same, side, tumblingArea, wingFlags } from './geometry'
 
-export type Layout = 'body' | 'two' | 'four'
+export type Layout = 'body' | 'one' | 'two' | 'four'
+const WINGS: Record<Exclude<Layout, 'body'>, number> = { one: 1, two: 2, four: 4 }
 export type Faces = 'sun' | 'earth' | 'tumbling'
 export interface SimpleValues {
   altitude: number; orbit: OrbitChoice; ltan: number; inclination: number
@@ -25,6 +26,7 @@ const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x))
 const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol * Math.max(1e-9, Math.abs(a), Math.abs(b))
 const AREA_PLACES = 1e5
 const round = (x: number) => Math.round(x * AREA_PLACES) / AREA_PLACES
+const fine = (x: number) => Math.round(x * AREA_PLACES * 10) / (AREA_PLACES * 10)  // one place more for each panel, so the panels add up to the total that was typed
 
 // ------------------------------------------------------------------ worked-out values
 const sidesForBody = (s: Scenario): Vec3[] => {
@@ -36,12 +38,12 @@ export const bodyAreaLimit = (s: Scenario) => { const d = bodyDims(s.spacecraft)
 
 export function makePanels(s: Scenario, layout: Layout, area: number, efficiency: number): SolarPanel[] {
   if (layout !== 'body') {
-    const n = layout === 'two' ? 2 : 4
-    return Array.from({ length: n }, (_, i) => ({ name: `wing ${i + 1}`, normal_body: [0, 0, 1] as Vec3, area_m2: round(area / n), efficiency, mount: 'wing' as const }))
+    const n = WINGS[layout]
+    return Array.from({ length: n }, (_, i) => ({ name: n === 1 ? 'wing' : `wing ${i + 1}`, normal_body: [0, 0, 1] as Vec3, area_m2: fine(area / n), efficiency, mount: 'wing' as const }))
   }
   const d = bodyDims(s.spacecraft), sides = sidesForBody(s), total = sides.reduce((a, v) => a + faceArea(d, side(v)[0]), 0)
   const NAMES: Record<string, string> = { '1,0,0': 'front', '-1,0,0': 'back', '0,1,0': 'left', '0,-1,0': 'right', '0,0,1': 'top' }
-  return sides.map((v) => ({ name: `${NAMES[v.join()]} panel`, normal_body: v, area_m2: round(area * faceArea(d, side(v)[0]) / total), efficiency, mount: 'body' as const }))
+  return sides.map((v) => ({ name: `${NAMES[v.join()]} panel`, normal_body: v, area_m2: fine(area * faceArea(d, side(v)[0]) / total), efficiency, mount: 'body' as const }))
 }
 const keepNames = (s: Scenario, made: SolarPanel[]) => made.map((p) => { const q = s.spacecraft.solar_panels.find((x) => same(x.normal_body, p.normal_body)); return q ? { ...p, name: q.name, mount: q.mount } : p })
 /** The same, keeping the name and drawing of every panel that is still there. */
@@ -59,7 +61,8 @@ function readLayout(s: Scenario): { layout: Layout; custom: boolean } {
   const wings = wingFlags(s.spacecraft), all = wings.every(Boolean), none = !wings.some(Boolean)
   if (!ps.every((p) => near(p.efficiency, ps[0].efficiency, 1e-4))) return { layout: all ? 'two' : 'body', custom: true }  // each panel has its own cells
   const oneWay = ps.every((p) => same(p.normal_body, ps[0].normal_body) && near(p.area_m2, ps[0].area_m2))
-  if (all && oneWay && (ps.length === 2 || ps.length === 4)) return { layout: ps.length === 2 ? 'two' : 'four', custom: !same(ps[0].normal_body, [0, 0, 1]) }
+  const wingLayout = (Object.keys(WINGS) as (keyof typeof WINGS)[]).find((k) => WINGS[k] === ps.length)
+  if (all && oneWay && wingLayout) return { layout: wingLayout, custom: !same(ps[0].normal_body, [0, 0, 1]) }
   if (none) {
     const want = makePanels(s, 'body', totalArea(s), ps[0].efficiency)
     const fits = want.length === ps.length && want.every((w) => ps.some((p) => same(p.normal_body, w.normal_body) && near(p.area_m2, w.area_m2, 0.02)))
@@ -131,7 +134,7 @@ export function readSimple(s: Scenario): SimpleRead {
 
 // ------------------------------------------------------------------ write
 const pay = (d: Scenario) => mainPayload(d)!
-const big = (d: Scenario) => (isLarge(d.spacecraft.form_factor) ? 1 : 0)
+const big = (d: Scenario) => (isLarge(d.spacecraft) ? 1 : 0)
 
 const WRITE: { [K in SimpleKey]: (d: Scenario, v: SimpleValues[K]) => void } = {
   altitude: (d, v) => { if (d.orbit.type === 'sun_synchronous' || d.orbit.type === 'keplerian') d.orbit.altitude_km = v },

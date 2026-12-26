@@ -42,6 +42,12 @@ export function upgradeScenario(input: unknown): Scenario {
   return s as Scenario
 }
 
+/** What a design asks for that only the engine on a computer can do. The copy that runs in the browser leaves these out (lite.py). */
+export function needsComputer(s: Scenario): string | null {
+  if (s.spacecraft.attitude.control === 'reaction_wheels' && s.spacecraft.attitude.mode !== 'tumbling') return 'reaction wheels'
+  return s.environment.gravity === 'spherical_harmonics' ? 'a full gravity map' : null
+}
+
 /** Two designs that would fly the same, whatever they are called. */
 export function sameDesign(a: Scenario, b: Scenario): boolean {
   const key = (s: Scenario) => { const d = upgradeScenario(clone(s)); return stable({ ...d, name: '', description: '', schema_version: '', spacecraft: { ...d.spacecraft, name: '' } }) }

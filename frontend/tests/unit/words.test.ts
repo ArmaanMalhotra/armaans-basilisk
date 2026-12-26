@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { fixText, verdict } from '../../src/model/verdict'
+import { helperCount } from '../../src/engine'
+import { demo } from './helpers'
+import { needsComputer } from '../../src/model/scenario'
 import { oldLink } from '../../src/oldLinks'
 import type { Fix, Problem } from '../../src/view/result'
 
@@ -26,9 +29,22 @@ describe('the verdict', () => {
     plain(t); expect(t).toMatch(lever === 'station' ? /Hawaii/ : /3/)
   })
 })
+describe('the simulator in the browser', () => {
+  it.each([[1, false, 8, 1], [4, false, 8, 2], [8, false, 8, 6], [32, false, 8, 6], [8, false, 4, 2], [8, true, 8, 2]])('%i cores, phone %s, %i GB: %i helpers', (cores, phone, gb, n) => expect(helperCount(cores, phone, gb)).toBe(n))
+  it('sends only what it cannot fly to the engine', () => {
+    const s = demo(1)
+    expect(needsComputer(s)).toBeNull()
+    s.spacecraft.attitude.control = 'reaction_wheels'
+    expect(needsComputer(s)).toMatch(/wheels/)
+    s.spacecraft.attitude.mode = 'tumbling'
+    expect(needsComputer(s)).toBeNull()
+    s.environment.gravity = 'spherical_harmonics'
+    expect(needsComputer(s)).toMatch(/gravity/)
+  })
+})
 describe('links from the earlier site', () => {
   it.each([
-    ['#/library', false, '#/build'], ['#/validation', false, '#/build'], ['#/network/abc', false, '#/build'], ['#/run/01_pulse_a_like', false, '#/view/demo/2_laser_link'], ['#/run/06_eo', false, '#/view/demo/1_earth_imager'],
+    ['#/library', false, '#/build'], ['#/validation', false, '#/build'], ['#/network/abc', false, '#/build'], ['#/run/01_pulse_a_like', false, '#/view/demo/2_internet_satellite'], ['#/run/06_eo', false, '#/view/demo/1_earth_imager'],
     ['#/mc/mc_04_tumbling', false, '#/view/demo/3_tumbling_after_launch'], ['#/run/r_20260101_ab', true, '#/view/run/r_20260101_ab'], ['#/run/r_20260101_ab', false, '#/view/demo/1_earth_imager'], ['#/build', false, null], ['#/view/demo/4_radar_satellite', false, null], ['', false, null], ['#/anything', false, '#/build'],
   ])('%s with engine %s goes to %s', (from, engine, to) => expect(oldLink(from, engine)).toBe(to))
 })

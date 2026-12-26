@@ -17,8 +17,11 @@ const SIZES = Object.keys(BODIES) as Exclude<FormFactor, 'custom'>[]
 const RATE_RANGE: Record<PayloadType, [number, number]> = { camera: [0, 1e6], radar: [0, 2e6], radio: [0, 10000], laser: [0, 1e6], sensor: [0, 10000] }
 const SPEED_RANGE = { uhf: [1, 100], s_band: [100, 20000], x_band: [5000, 1e6] } as const
 
+/** The mass slider for a body of your own size ends here: as dense as the heaviest CubeSats allowed, 2 kg a litre. */
+const SOLID_KG_M3 = 2000
+
 export function SimpleForm({ design: s, onChange, onFocus, toAdvanced }: { design: Scenario; onChange: (s: Scenario) => void; onFocus: (g: string | null, sticky?: boolean) => void; toAdvanced: (group: string) => void }) {
-  const r = readSimple(s), sp = s.spacecraft, big = isLarge(sp.form_factor), body = sp.form_factor === 'custom' ? null : BODIES[sp.form_factor]
+  const r = readSimple(s), sp = s.spacecraft, big = isLarge(sp), body = sp.form_factor === 'custom' ? null : BODIES[sp.form_factor]
   const set = <K extends SimpleKey>(k: K) => (v: SimpleValues[K]) => onChange(writeSimple(s, k, v))
   const group = (id: string, children: ReactNode) => (
     <section key={id} id={`g-${id}`} className="group" onPointerEnter={() => onFocus(id)} onPointerLeave={() => onFocus(null)} onFocusCapture={() => onFocus(id, true)}>
@@ -30,7 +33,7 @@ export function SimpleForm({ design: s, onChange, onFocus, toAdvanced }: { desig
   const or = (k: SimpleKey, label: string, g: string, input: ReactNode) => (r[k].custom ? custom(label, g) : input)
 
   const d = bodyDims(sp), skin = 2 * (faceArea(d, 0) + faceArea(d, 1) + faceArea(d, 2)), area = r.area.value, onBody = r.layout.value === 'body'
-  const areaMax = onBody ? bodyAreaLimit(s) : body?.area[2] ?? Math.max(1, area * 3)
+  const areaMax = onBody ? bodyAreaLimit(s) : body?.area[2] ?? Math.max(area, Math.min(200, AREA_WARN_RATIO * skin))
   const areaNote = onBody && area > areaMax * 1.001 ? `The sides only fit about ${sig(areaMax)} m². Choose wings for more.` : area > AREA_WARN_RATIO * skin ? 'Large for this body, and hard to fold for launch.' : null
   const pay = r.payload.value, hasPay = pay !== 'none', mbit = pay !== 'sensor' && pay !== 'radio', fast = r.band.value !== 'uhf'
   const whens: [LoadWhen, string][] = [['always', 'All the time'], ['sunlight', 'In sunlight'], ['ground_pass', 'Over a ground station'], ...(s.targets.length ? [['target_access', 'Over a target']] as [LoadWhen, string][] : [])]
@@ -45,12 +48,12 @@ export function SimpleForm({ design: s, onChange, onFocus, toAdvanced }: { desig
       </>)}
       {group('body', <>
         {or('size', 'Size', 'body', <Choice<FormFactor> label="Size" tip="1U is a 10 cm cube. Brings its usual mass, panels and battery." value={r.size.value} onChange={set('size')} options={SIZES.map((k) => ({ value: k, label: BODIES[k].label, icon: sizeIcon(BODIES[k].dims) }))} />)}
-        <Quantity label="Mass" tip="With everything on board." unit="kg" value={r.mass.value} min={body ? Math.max(0.5, body.massLimit * 0.2) : 0.5} max={body ? body.massLimit * 1.25 : 250} step={body && body.massLimit > 50 ? 1 : 0.1} onChange={set('mass')} note={usual ? 'Very light for this size.' : null} />
+        <Quantity label="Mass" tip="With everything on board." unit="kg" value={r.mass.value} min={body ? Math.max(0.5, body.massLimit * 0.2) : 0.5} max={body ? body.massLimit * 1.25 : Math.max(5, r.mass.value, Math.round(d[0] * d[1] * d[2] * SOLID_KG_M3))} step={body && body.massLimit > 50 ? 1 : 0.1} onChange={set('mass')} note={usual ? 'Very light for this size.' : null} />
         {!r.size.custom && <p className="note plain">{d.map((x) => sig(x * 100)).join(' × ')} cm with the panels folded</p>}
       </>)}
       {group('panels', <>
-        {or('layout', 'Layout', 'panels', <Choice<Layout> label="Layout" value={r.layout.value} onChange={set('layout')} options={[{ value: 'body', label: 'On the body', icon: icon.body }, { value: 'two', label: 'Two wings', icon: icon.two }, { value: 'four', label: 'Four wings', icon: icon.four }]} />)}
-        {or('area', 'Total area', 'panels', <Quantity label="Total area" tip="All panels together." unit="m²" value={area} min={onBody ? areaMax * 0.1 : body?.area[0] ?? 0.01} max={areaMax} onChange={set('area')} note={areaNote} />)}
+        {or('layout', 'Layout', 'panels', <Choice<Layout> label="Layout" value={r.layout.value} onChange={set('layout')} options={[{ value: 'body', label: 'On the body', icon: icon.body }, { value: 'one', label: 'One wing', icon: icon.one }, { value: 'two', label: 'Two wings', icon: icon.two }, { value: 'four', label: 'Four wings', icon: icon.four }]} />)}
+        {or('area', 'Total area', 'panels', <Quantity label="Total area" tip="All panels together." unit="m²" value={area} min={onBody ? areaMax * 0.1 : body?.area[0] ?? areaMax / 50} max={areaMax} onChange={set('area')} note={areaNote} />)}
         {or('cell', 'Cell type', 'panels', <Choice<Cell> compact label="Cell type" eng="Panel efficiency." tip="They turn 18%, 28% or 30% of sunlight into power." value={r.cell.value} onChange={set('cell')} options={(Object.keys(CELLS) as Cell[]).map((k) => ({ value: k, label: { standard: 'Silicon', high: 'High efficiency', best: 'Best available' }[k] }))} />)}
       </>)}
       {group('pointing', or('faces', 'Normally faces', 'pointing',

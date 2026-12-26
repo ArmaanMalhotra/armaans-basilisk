@@ -8,7 +8,7 @@ import { designFile, download, fileName } from '../api'
 import { Bars, Contacts, Legend, Spread, TimeChart, Tip, ticks, useWidth } from './Chart'
 import { useTime, type Clock } from './clock'
 import { missionTime } from './TimeBar'
-import type { Case, Life, Source, Study } from './result'
+import { inBrowser, type Case, type Life, type Source, type Study } from './result'
 import { Engineering } from './Engineering'
 
 const Section = ({ title, find, children }: { title: string; find: ReactNode; children?: ReactNode }) => <section className="q"><h2>{title}</h2><p className="find">{find}</p>{children}</section>
@@ -112,6 +112,7 @@ function Trust({ run }: { run: RunMeta }) {
         <div><h3>Simplified</h3><p>The battery is a plain store of energy. Panels only age if you ask. Air density can be off by a factor of two.</p></div>
         <div><h3>Left out</h3><p>Heat, radiation, parts shading each other, radio interference and station booking.</p></div>
       </div>
+      {inBrowser(run) && <p>Your browser flew this on a copy of Basilisk’s models. On the five examples the two agree within 1%.</p>}
       <details><summary>Every model</summary><dl className="models">{[...n('validated'), ...n('first_order'), ...n('app_logic'), ...n('caution')].map((t) => <div key={t.component}><dt>{t.component}<em>{{ validated: 'checked', first_order: 'simplified', app_logic: 'this app’s own rules', caution: 'take care' }[t.level]}</em></dt><dd>{t.detail}</dd></div>)}</dl></details>
       <p><a href="https://github.com/ArmaanMalhotra/armaans-basilisk/blob/main/validation/REPORT.md" target="_blank" rel="noreferrer">Validation report</a></p>
     </Section>
@@ -123,7 +124,10 @@ function Downloads({ run, source }: { run: RunMeta; source: Source }) {
   return (
     <details className="fold"><summary>Downloads</summary>
       <ul className="files">
-        {FILES.map(([f, what, name]) => <li key={f}><a href={source.export(f)} download={fileName(run.scenario, f)}>{what}<em>{name}</em></a></li>)}
+        {FILES.map(([f, what, name]) => {
+          const x = source.export(f), as = fileName(run.scenario, f)
+          return <li key={f}>{typeof x === 'string' ? <a href={x} download={as}>{what}<em>{name}</em></a> : <button type="button" className="link" onClick={() => x().then((t) => download(as, t)).catch(() => {})}>{what}<em>{name}</em></button>}</li>
+        })}
         <li><button type="button" className="link" onClick={() => download(fileName(run.scenario, 'yaml'), designFile(run.scenario), 'text/yaml')}>The design<em>YAML</em></button></li>
         <li><button type="button" className="link" onClick={() => download(fileName(run.scenario, 'summary.json'), JSON.stringify(run.summary, null, 2), 'application/json')}>Summary<em>JSON</em></button></li>
       </ul>

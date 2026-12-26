@@ -1,7 +1,10 @@
-"""Runs the app's own API inside a web page (Pyodide), for the online demo.
+"""Runs the app's own API inside a web page (Pyodide), so visitors can fly their own designs with nothing to install.
 
 The page has no server, processes or threads. A few lines stand in for FastAPI, so server.py's functions can be called
 directly, work runs inline instead of in a pool, and lite.py stands in for the compiled Basilisk engine.
+
+One copy of this answers the page (frontend/src/engine.worker.ts). The hundreds of flights behind a verdict go to more
+copies, one per processor core: `Study` says what to fly next, and `work` flies one of them.
 """
 
 from __future__ import annotations
@@ -121,8 +124,9 @@ def start(utilities: str, home: str = "/tmp/armaans-basilisk") -> None:
 
     record = engine.provenance
     engine.provenance = lambda *a, **k: _provenance(record(*a, **k))
-    from . import montecarlo, server
+    from . import licensing, montecarlo, server
 
+    licensing.assess = _remember(licensing.assess)  # a study starts again for every batch, and this is its slow part
     montecarlo.ProcessPoolExecutor = _Inline
     server.executor = _Inline
     server.threading = types.SimpleNamespace(Thread=_Thread, Lock=server.threading.Lock)
@@ -133,12 +137,26 @@ def start(utilities: str, home: str = "/tmp/armaans-basilisk") -> None:
         plain(jid, i, n)
         _tell(i, n)
     server._progress = progress
-    lite.on_progress = lambda t, end: _tell(t / end, 1) if _single else None
+    server._note = lambda jid: _Note()
+    server._jobs.clear()
     server.app.post("/api/example_case")(_example_case)
     _server = server
 
 
-_server, _single = None, False
+_server = None
+
+
+class _Note:
+    """Where a flight writes how far it has got: straight to the page."""
+
+    def write_text(self, x):
+        _tell(float(x), 1)
+
+    def read_text(self):
+        return "0"
+
+    def unlink(self, missing_ok=True):
+        pass
 
 
 def _provenance(d: dict) -> dict:
@@ -166,6 +184,105 @@ def _example_case(data: dict):
         setattr(_server, load, kept)
 
 
+class _Need(BaseException):
+    """Raised inside a study when it wants flights that have not been flown yet."""
+
+
+class Study:
+    """insight.study, one batch of flights at a time.
+
+    A study asks for a batch and waits for the results. Nothing can wait here, so it is stopped at the first batch it does
+    not have, and started again from the top once that batch is flown. It always asks for the same flights in the same
+    order, so it runs straight through the batches it has and stops at the next one. They are kept with the run, so a
+    reload carries on.
+    """
+
+    def __init__(self, rid: str, most: int = 0):
+        """`most`: the largest number of random runs this device can fly in a reasonable time, 0 = as many as the design asks for."""
+        from . import storage
+        from .schema import Scenario
+
+        self.rid, self.meta = rid, storage.load_run_meta(rid)
+        self.sc = Scenario.model_validate(self.meta["scenario"])
+        self.file = storage.home() / "runs" / storage._safe(rid) / "batches.json"
+        self.have = json.loads(self.file.read_text()) if self.file.exists() else []
+        self.runs = min(most, self.sc.monte_carlo.runs) if most else None
+        self.progress, self.finished = None, bool((storage.load_study(rid) or {}).get("done"))
+
+    def next(self) -> str:
+        """The flights wanted next, as {fn, args}, or {} when the study is complete. Every argument list is a JSON string."""
+        from . import insight, storage
+
+        if self.finished:
+            return "{}"
+        used, stage = 0, ("fix", 0, 1)
+
+        def live():
+            return used == len(self.have)
+
+        def step(*now):
+            nonlocal stage
+            stage = now
+            if live():
+                _server._study.update(run=self.rid, stage=now[0], done=now[1], total=now[2], error=None)
+
+        def run(fn, args, progress=None):
+            nonlocal used
+            if not args:
+                return []
+            if live():
+                self.progress = progress
+                raise _Need(fn.__name__, args)
+            for i in range(len(args) if progress else 0):  # so that a count over several batches carries on
+                progress(i + 1, len(args))
+            used += 1
+            return json.loads(json.dumps(self.have[used - 1]))
+
+        def report(out):
+            if live():
+                storage.save_study(self.rid, out)
+        try:
+            insight.study(self.sc, self.meta["summary"], run, _server._save_case, self.runs, report, step)
+        except _Need as need:
+            fn, args = need.args
+            return json.dumps({"fn": fn, "args": [json.dumps(a) for a in args]})
+        self.finished = True
+        self.file.unlink(missing_ok=True)
+        _server._study.update(run=None, stage=None)
+        return "{}"
+
+    def tick(self, done: int, total: int) -> None:
+        if self.progress:
+            self.progress(done, total)
+
+    def give(self, results: str) -> None:
+        """The results of the batch, in order, as one JSON list."""
+        self.have.append(json.loads(results))
+        self.file.write_text(json.dumps(self.have))
+
+    def fail(self, why: str) -> None:
+        _server._study.update(run=self.rid, error=why)
+
+
+def _remember(fn):
+    cache: dict = {}
+
+    def again(sc):
+        key = sc.model_dump_json()
+        if key not in cache:
+            cache[key] = json.dumps(fn(sc), default=float)
+        return json.loads(cache[key])
+    return again
+
+
+def work(fn: str, args: str) -> str:
+    """One flight of a study, in a helper. Returns its result as JSON; what-if cases also leave files to pass on."""
+    from . import insight, montecarlo, review
+
+    known = {f.__name__: f for f in (insight.try_design, montecarlo.run_case, review.run_variant, _server._save_case)}
+    return json.dumps(known[fn](*json.loads(args)), default=float)
+
+
 def _tell(done, total):
     if report:
         report(json.dumps({"done": done, "total": total}))
@@ -173,11 +290,9 @@ def _tell(done, total):
 
 def call(method: str, url: str, body: str | None = None, is_text: bool = False) -> str:
     """Answer one request. Returns JSON: {status, type, body}."""
-    global _single
     from pydantic import ValidationError
 
     parts = urlsplit(url)
-    _single = parts.path not in ("/api/montecarlo", "/api/sweep", "/api/review")
     for verb, pattern, fn in _server.app.routes:
         m = pattern.match(parts.path) if verb == method else None
         if not m:

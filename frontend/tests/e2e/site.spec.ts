@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
-// The public website: saved demos, no engine.
-const DEMOS = [['1_earth_imager', '6U Earth imager'], ['2_laser_link', '3U laser link'], ['3_tumbling_after_launch', ''], ['4_radar_satellite', ''], ['5_flat_battery', '']]
+// The public website: saved demos, and your own designs flown in the page.
+const DEMOS = [['1_earth_imager', '6U Earth imager'], ['2_internet_satellite', ''], ['3_tumbling_after_launch', ''], ['4_radar_satellite', ''], ['5_flat_battery', '']]
 const quiet = (page: Page) => { const said: string[] = []; page.on('pageerror', (e) => said.push(e.message)); return said }
 
 for (const [id] of DEMOS) test(`${id} goes from Build to View at once, with a verdict`, async ({ page }) => {
@@ -19,20 +19,59 @@ for (const [id] of DEMOS) test(`${id} goes from Build to View at once, with a ve
   expect(errors).toEqual([])
 })
 
-test('a changed design shows the install panel, keeps the design and offers the original', async ({ page }) => {
-  await page.goto('?demo&test#/build/4_radar_satellite')
-  await page.getByLabel('Total area', { exact: true }).last().fill('9')
+const area = (page: Page) => page.getByLabel('Total area', { exact: true }).last()
+/** Everything the page asks for must come from the site itself. */
+const outside = (page: Page) => { const hosts: string[] = []; page.on('request', (r) => { const u = new URL(r.url()); if (u.protocol.startsWith('http') && u.hostname !== '127.0.0.1') hosts.push(u.host) }); return hosts }
+
+test('a changed design flies in the page, gets a tested fix, and is still there after a reload', async ({ page }) => {
+  test.setTimeout(240000)
+  const errors = quiet(page), hosts = outside(page)
+  await page.goto('?demo&test#/build/5_flat_battery')
+  await area(page).fill('0.05')
   await page.getByRole('button', { name: 'View this satellite' }).click()
-  const box = page.getByRole('dialog', { name: 'Fly your own design' })
+  await expect(page.locator('.go .main')).toContainText(/%/)
+  await expect(page).toHaveURL(/#\/view\/run\//, { timeout: 90000 })
+  await expect(page.locator('.say h2')).toHaveText(/battery runs flat/, { timeout: 60000 })
+  await expect(page.getByText('Flown in your browser')).toBeVisible()
+  await expect(page.locator('.fix')).toContainText(/\d/, { timeout: 120000 })
+  await page.waitForFunction(() => (window as any).__globe?.flight)
+  const said = await page.locator('.say h2').textContent()
+  await page.reload()
+  await expect(page.locator('.say h2')).toHaveText(said!, { timeout: 60000 })
+  await page.getByText('Downloads').click()
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /CCSDS OEM/ }).click()])
+  expect(file.suggestedFilename()).toMatch(/\.oem$/)
+  await page.getByRole('link', { name: 'Build', exact: true }).click()
+  await expect(area(page)).toHaveValue('0.05')
+  expect(errors).toEqual([]); expect(hosts).toEqual([])
+})
+
+test('a design the page cannot fly says why, and keeps the design', async ({ page }) => {
+  await page.goto('?demo&test#/build/4_radar_satellite')
+  await area(page).fill('9')
+  await page.waitForTimeout(500)
+  await page.evaluate(() => { const x = JSON.parse(localStorage.getItem('ab.design')!); x.design.spacecraft.attitude.control = 'reaction_wheels'; x.design.simulation.step_s = 1; localStorage.setItem('ab.design', JSON.stringify(x)) })
+  await page.goto('about:blank'); await page.goto('?demo&test#/build')
+  await page.getByRole('button', { name: 'View this satellite' }).click()
+  const box = page.getByRole('dialog', { name: 'This design needs the engine' })
+  await expect(box).toContainText('cannot fly reaction wheels')
   await expect(box).toContainText('armaans-basilisk serve')
-  await expect(box).toContainText('Your design is kept here')
   await box.getByRole('button', { name: 'Close' }).click()
-  await page.waitForTimeout(400); await page.reload()
-  await expect(page.getByLabel('Total area', { exact: true }).last()).toHaveValue('9')
+  await expect(area(page)).toHaveValue('9')
   await page.getByRole('button', { name: 'View this satellite' }).click()
   await page.getByRole('button', { name: /^Watch the original/ }).click()
   await expect(page).toHaveURL(/#\/view\/demo\/4_radar_satellite/)
   await expect(page.locator('.say h1')).toBeVisible()
+})
+
+test('a simulator that cannot be fetched says so, and the design is safe', async ({ page }) => {
+  await page.route('**/engine/files.json', (r) => r.fulfill({ status: 404 }))
+  await page.goto('?demo&test#/build/5_flat_battery')
+  await area(page).fill('0.05')
+  await page.getByRole('button', { name: 'View this satellite' }).click()
+  await expect(page.locator('.notice')).toContainText('The simulator could not start here')
+  await expect(area(page)).toHaveValue('0.05')
+  await expect(page.getByRole('button', { name: 'View this satellite' })).toBeEnabled()
 })
 
 test('View works without 3D graphics', async ({ page }) => {
@@ -67,7 +106,7 @@ test('What if shows the tested fix flying', async ({ page }) => {
 
 test('links from the earlier site still lead somewhere', async ({ page }) => {
   await page.goto('?demo#/run/01_pulse_a_like_3u_sso')
-  await expect(page).toHaveURL(/#\/view\/demo\/2_laser_link/)
+  await expect(page).toHaveURL(/#\/view\/demo\/2_internet_satellite/)
   await page.goto('about:blank'); await page.goto('?demo#/library')
   await expect(page).toHaveURL(/#\/build$/)
 })
@@ -86,11 +125,17 @@ test('a flight of your own opens from its link, even when the engine is slow to 
   await expect(page.getByRole('heading', { level: 2, name: /battery runs flat/ })).toBeVisible({ timeout: 20000 })
   await expect(page.getByText('Engine ready')).toBeVisible()
 })
-test('a flight of your own without the engine says what to do', async ({ page }) => {
-  await page.goto('./?test&demo#/view/run/mine')
+test('a flight kept by an engine that is not running says what to do', async ({ page }) => {
+  await page.goto('./?test&demo#/build')
+  await page.evaluate(() => localStorage.setItem('ab.lastRun', JSON.stringify({ id: 'mine', design: {}, here: false })))
+  await page.goto('about:blank'); await page.goto('./?test&demo#/view/run/mine')
   await expect(page.getByText('Start the engine, then reload this page.')).toBeVisible()
   await page.getByRole('link', { name: 'Back to Build' }).click()
   await expect(page.getByRole('button', { name: 'View this satellite' })).toBeVisible()
+})
+test('a flight that is no longer kept says so', async ({ page }) => {
+  await page.goto('./?test&demo#/view/run/20260101-000000-r000000')
+  await expect(page.getByText('This flight is no longer kept here.')).toBeVisible({ timeout: 60000 })
 })
 test('Home and End go to the two ends of the flight', async ({ page }) => {
   await page.goto('./?test&demo#/view/demo/5_flat_battery')

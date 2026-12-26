@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Scenario } from './types'
 import { DEMOS, demoDesign, matchingDemo } from './model/demos'
-import { clone, sameDesign, upgradeScenario } from './model/scenario'
+import { clone, needsComputer, sameDesign, upgradeScenario } from './model/scenario'
 import { problems } from './model/simple'
 import { designFile, download, engineReady, fileName, findEngine, openFile, post, saveDesign, waitFor } from './api'
-import { BuildPage } from './build/BuildPage'
+import { onEngine, startEngine } from './engine'
+import { BuildPage, type Busy } from './build/BuildPage'
 import { About, Accuracy, Install } from './Panels'
 import { OpenMenu } from './OpenMenu'
 import { Menu } from './ui/controls'
@@ -19,12 +20,12 @@ function first(): Current {
   try { const x = JSON.parse(localStorage.getItem('ab.current')!); if (x?.spacecraft) return { design: upgradeScenario(x), from: null } } catch { /* start with the first demo */ }  // left by the earlier version of this site
   return { design: demoDesign(DEMOS[0].id)!, from: DEMOS[0].id }
 }
-const lastRun = (): { id: string; design: Scenario } | null => { try { return JSON.parse(localStorage.getItem(RUN)!) } catch { return null } }
+const lastRun = (): { id: string; design: Scenario; here?: boolean } | null => { try { return JSON.parse(localStorage.getItem(RUN)!) } catch { return null } }
 type Panel = 'install' | 'accuracy' | 'about' | null
 
 export default function App() {
   const [cur, setCur] = useState(first), [engine, setEngine] = useState<boolean | null>(null), [panel, setPanel] = useState<Panel>(null)
-  const [note, setNote] = useState<{ text: string; more?: string[]; undo?: Current } | null>(null), [busy, setBusy] = useState<number | null>(null)
+  const [note, setNote] = useState<{ text: string; more?: string[]; undo?: Current } | null>(null), [busy, setBusy] = useState<Busy | null>(null)
   const [route, setRoute] = useState(location.hash), now = useRef(cur)
   now.current = cur
   const looking = useRef<Promise<boolean> | null>(null)
@@ -57,24 +58,33 @@ export default function App() {
     const d = clone(design)
     let ready = engine ?? await looking.current
     if (!ready && (ready = await findEngine())) setEngine(true)  // it may have been started since the page opened
-    if (!ready) { const m = matchingDemo(d); if (m) { setPanel(null); location.hash = `#/view/demo/${m.id}` } else setPanel('install'); return }
+    if (!ready) {  // on the website: a demo has saved results, and anything else flies in this browser
+      const m = matchingDemo(d)
+      if (m) { setPanel(null); location.hash = `#/view/demo/${m.id}`; return }
+      if (needsComputer(d)) { setPanel('install'); return }
+    }
     const was = lastRun()
-    if (was && sameDesign(was.design, d) && was.design.name === d.name) { location.hash = `#/view/run/${was.id}`; return }
+    if (was && !!was.here === !ready && sameDesign(was.design, d) && was.design.name === d.name) { location.hash = `#/view/run/${was.id}`; return }
     if (problems(d).length) { location.hash = '#/build'; return }
-    location.hash = '#/build'; setBusy(0); setNote((n) => (n?.undo ? n : null))
+    location.hash = '#/build'; setBusy({ getting: false, share: 0 }); setNote((n) => (n?.undo ? n : null))
+    const stop = ready ? () => {} : onEngine((e) => setBusy({ getting: e.phase !== 'ready', share: e.phase === 'ready' ? e.flying : e.loading }))
     try {
-      const id = await waitFor((await post<{ job_id: string }>('/api/runs', d)).job_id, (j) => setBusy(j.progress))
-      try { localStorage.setItem(RUN, JSON.stringify({ id, design: d })) } catch { /* it will simply be flown again */ }
+      const id = await waitFor((await post<{ job_id: string }>('/api/runs', d)).job_id, (j) => { if (ready) setBusy({ getting: false, share: j.progress }) })
+      try { localStorage.setItem(RUN, JSON.stringify({ id, design: d, here: !ready })) } catch { /* it will simply be flown again */ }
       location.hash = `#/view/run/${id}`
     } catch (e: any) { localStorage.removeItem(RUN); setNote({ text: `It could not be flown. ${e.message}` }) }
-    setBusy(null)
+    stop(); setBusy(null)
   }
   useEffect(() => { if (route === '#/view') { location.replace('#/build'); view() } }, [route, engine])
 
   const change = useCallback((design: Scenario) => setCur((c) => ({ ...c, design })), [])
-  const pickFile = async (f: File) => { try { const { design, notes } = await openFile(await f.text()); load(design, null, notes); location.hash = '#/build' } catch (e: any) { setNote({ text: e.message }) } }
+  // someone who changes a design will want to fly it, so fetch the simulator meanwhile
+  const own = engine === false && !matchingDemo(cur.design) && !(navigator as any).connection?.saveData
+  useEffect(() => { if (own) { const t = setTimeout(startEngine, 1500); return () => clearTimeout(t) } }, [own])
+  const pickFile = async (f: File) => { setNote({ text: 'Opening the file…' }); try { const { design, notes } = await openFile(await f.text()); load(design, null, notes); location.hash = '#/build' } catch (e: any) { setNote({ text: e.message }) } }
   const save = async () => { try { await saveDesign(cur.design); setNote({ text: engine ? 'Saved. It is under Open.' : 'Saved in this browser, under Open.' }) } catch { setNote({ text: 'It could not be saved. Download the design file instead.' }) } }
   const getFile = () => download(fileName(cur.design, 'yaml'), designFile(cur.design), 'text/yaml')
+  const elsewhere = route.startsWith('#/view/run') && (engine === null || !engine && lastRun()?.here === false && route.endsWith(lastRun()!.id))  // kept by an engine that is not answering
   return (
     <>
       <header className="top">
@@ -89,10 +99,10 @@ export default function App() {
       {note && <div className="notice" role="status"><span>{note.text}</span>{!!note.more?.length && <details><summary>{note.more.length === 1 ? '1 thing changed' : `${note.more.length} things changed`}</summary><ul>{note.more.map((x) => <li key={x}>{x}</li>)}</ul></details>}
         {note.undo && <button type="button" className="link" onClick={() => { setCur(note.undo!); setNote(null); location.hash = '#/build' }}>Go back to {note.undo.design.name}</button>}
         <button type="button" className="close" aria-label="Dismiss" onClick={() => setNote(null)}>×</button></div>}
-      {showing && engine !== true && route.startsWith('#/view/run') ? <main className="blank" aria-busy={engine === null}><p>{engine === null ? 'Opening the flight…' : 'This flight is saved with the engine on your computer. Start the engine, then reload this page.'}</p>{engine === false && <a className="second" href="#/build">Back to Build</a>}</main>
+      {showing && elsewhere ? <main className="blank" aria-busy={engine === null}><p>{engine === null ? 'Opening the flight…' : 'This flight is saved with the engine on your computer. Start the engine, then reload this page.'}</p>{engine === false && <a className="second" href="#/build">Back to Build</a>}</main>
         : showing ? <ViewPage source={showing} onBack={() => { location.hash = '#/build' }} onDesign={(d) => { if (!sameDesign(d, now.current.design)) load(d, matchingDemo(d)?.id ?? null) }} />
         : <BuildPage design={cur.design} onChange={change} onView={() => view()} busy={busy} changed={!!cur.from && !matchingDemo(cur.design)} original={cur.from ? demoDesign(cur.from)?.name ?? null : null} demo={!!matchingDemo(cur.design)} onReset={() => setCur({ design: demoDesign(cur.from!)!, from: cur.from })} />}
-      {panel === 'install' && <Install changed={!matchingDemo(cur.design)} original={cur.from ? demoDesign(cur.from)?.name ?? null : null} onFile={getFile} onDemo={() => flyDemo(cur.from!)} onClose={() => setPanel(null)} />}
+      {panel === 'install' && <Install why={needsComputer(cur.design)} original={cur.from ? demoDesign(cur.from)?.name ?? null : null} onFile={getFile} onDemo={() => flyDemo(cur.from!)} onClose={() => setPanel(null)} />}
       {panel === 'accuracy' && <Accuracy onClose={() => setPanel(null)} />}
       {panel === 'about' && <About onClose={() => setPanel(null)} />}
     </>

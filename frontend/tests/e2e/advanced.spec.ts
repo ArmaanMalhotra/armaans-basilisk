@@ -34,7 +34,7 @@ test('Advanced reaches every setting of the design', async ({ page }) => {
 
 test('Simple to Advanced and back loses nothing, on every demo', async ({ page }) => {
   for (let n = 1; n <= 5; n++) {
-    const s = demo(n), ids = ['1_earth_imager', '2_laser_link', '3_tumbling_after_launch', '4_radar_satellite', '5_flat_battery']
+    const s = demo(n), ids = ['1_earth_imager', '2_internet_satellite', '3_tumbling_after_launch', '4_radar_satellite', '5_flat_battery']
     await page.goto('about:blank'); await page.goto(`?demo#/build/${ids[n - 1]}`)
     await expect(page.locator('.title')).toHaveValue(s.name)
     await page.waitForTimeout(400)

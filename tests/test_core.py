@@ -77,7 +77,7 @@ def test_intervals():
 
 
 def test_mc_plan_deterministic_and_apply():
-    sc = Scenario.model_validate(yaml.safe_load((EXAMPLES / "01_pulse_a_like_3u_sso.yaml").read_text()))
+    sc = Scenario.model_validate(yaml.safe_load((EXAMPLES / "01_3u_laser_sso.yaml").read_text()))
     a, b = montecarlo.plan(sc), montecarlo.plan(sc)
     assert a == b and len(a) == sc.monte_carlo.runs
     dsc, pe = montecarlo.apply_case(sc, {"panels.area_scale": 0.5, "comms.downlink_rate_kbps": 100.0})

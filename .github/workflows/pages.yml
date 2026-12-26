@@ -1,5 +1,5 @@
 # Builds the online demo: runs the validation suite and the example missions with Basilisk,
-# then builds the web UI with the precomputed results and publishes it to GitHub Pages.
+# then builds the web UI with the precomputed results and the in-browser simulator, and publishes it to GitHub Pages.
 name: Build & deploy demo site
 
 on:
@@ -54,6 +54,9 @@ jobs:
 
       - name: Precompute demo results
         run: python scripts/build_demo.py --mc-runs 100
+
+      - name: Pack the simulator that runs in the visitor's browser
+        run: python scripts/build_browser_engine.py
 
       - uses: actions/setup-node@v4
         with:

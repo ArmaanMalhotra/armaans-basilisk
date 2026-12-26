@@ -70,7 +70,8 @@ export const MARGINS = {
   dipTight: 0.6,
   mass: 0.9,          // good: under 90% of the usual launch limit
 }
-export const isLarge = (f: FormFactor) => f === '50kg' || f === '100kg' || f === '200kg'
+/** Bigger than a CubeSat: half a metre or more on its longest side. */
+export const isLarge = (s: { form_factor: FormFactor; dimensions_m?: number[] | null }) => (s.form_factor === 'custom' ? Math.max(0, ...(s.dimensions_m ?? [])) >= 0.5 : ['50kg', '100kg', '200kg'].includes(s.form_factor))
 
 /** [size, whether it is a share of the design's own value] of the usual error in each setting. The ones insight.py uses by itself are the same there. Design choices: what a first build usually misses its data sheet by. */
 export const SPREADS: Record<string, [number, boolean]> = {

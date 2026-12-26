@@ -9,7 +9,7 @@ Read `SPEC.md` first, then this file.
 
 ## In progress
 
-Nothing. All ten milestones are done.
+Nothing. All ten milestones are done, and so is the follow-up below.
 
 ## Backlog (ranked)
 
@@ -30,7 +30,8 @@ Nothing. All ten milestones are done.
 | Milestone 9, first half: 23 review findings fixed, a fifth of the text cut, phone layout | `155092a` |
 | Browser tests in the engines of Chrome, Safari and Firefox; REPORT.md | `ed0cd17` |
 | Milestone 9, second half: 25 more findings fixed | `18aefed` |
-| Milestone 10: README pictures, final screenshots, built site, faster flights | see `git log` |
+| Milestone 10: README pictures, final screenshots, built site, faster flights | `6c3f524`, `e7f669e` |
+| Follow-up: designs fly in the browser, a Starlink-style satellite replaces the laser demo | see `git log` |
 
 ## Blocked
 
@@ -38,7 +39,7 @@ Nothing.
 
 ## Decisions I made
 
-1. **The in-browser simulator is retired from the site.** The uncommitted work on `main` let visitors run their own designs inside the page. The spec says a changed design needs the local install, and that nothing may load from other sites; that engine loads from a CDN. The code stays in the repo and its tests still run.
+1. **Reversed after milestone 10, at the owner's request: designs fly in the browser again.** All files now come from our own site, which removes the reason below. See "Flying in the browser" at the end. The first decision was: **The in-browser simulator is retired from the site.** The uncommitted work on `main` let visitors run their own designs inside the page. The spec says a changed design needs the local install, and that nothing may load from other sites; that engine loads from a CDN. The code stays in the repo and its tests still run.
 2. **New demos live in `armaans_basilisk/demos/`.** The eight old examples stay in `examples/`, because the tests and the validation suite use them.
 
 3. **Radar demo asks for more than a real radar would.** Real ones run for minutes per orbit. This one wants the whole daylight half, which is what makes power the problem. The file says so.
@@ -152,3 +153,20 @@ How: everything is placed relative to the camera in double precision, and Earth 
 - Background flights run at lower priority, so the page stays quick.
 - Flights are 10 to 25% faster. Switch messages are only written when a switch changes, and places that cannot be in view yet are not checked. Every number is byte for byte the same on 11 designs, among them very stretched and very high orbits.
 - Last full check: 281 Python tests, 24 of 24 validation checks, 476 page tests, and 27 browser tests in each of the engines of Chrome, Safari and Firefox. The steps in `REPORT.md` were followed as written, in a clean folder.
+
+### Flying in the browser (after milestone 10)
+
+The owner asked for a way to host the Python so that visitors can build their own satellite, for PULSE-A to go, and for everything to be published.
+
+| Choice | Why |
+|---|---|
+| Python runs in the visitor's browser (Pyodide), not on a server | GitHub Pages is free and cannot run Python. A server needs an account and shares one processor between all visitors |
+| The site serves every file itself, checked against known fingerprints when packed | The spec allows nothing from other sites |
+| One worker answers the page, up to six fly the test runs | The page stays quick, and the study uses the computer's cores |
+| A study is flown in batches by replaying `insight.study` | The browser and the installed engine share one study, so their answers cannot drift apart. A test compares them |
+| 30 random runs on phones and small computers | 100 would take too long there. The page always shows the real count |
+| Finished flights are kept in the browser, the newest 24 | Reloading and sharing a link on the same computer work |
+| Unchanged demos still show real Basilisk results | They are better, and open at once |
+| A Starlink V1.5-style satellite replaces the laser link | Its orbit and size are published. Power figures are not, so the file and the page call them guesses |
+
+- Last full check: 287 Python tests, 24 of 24 validation checks, 483 page tests, and 30 browser tests in each of the engines of Chrome, Safari and Firefox. Two tests leaned on the old laser demo and now use the laser example. One speed test failed in Firefox while the computer was busy, and passed three times out of three alone.

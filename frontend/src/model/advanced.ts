@@ -152,7 +152,7 @@ export function summary(id: string, s: Scenario): string {
       const ps = sp.solar_panels, r = readSimple(s), wings = wingFlags(sp).filter(Boolean).length
       if (!ps.length) return 'None'
       const best = Math.max(...ps.map((q) => ps.reduce((w, p) => w + p.area_m2 * p.efficiency * FLUX * Math.max(0, dotUnit(p.normal_body, q.normal_body)), 0)))
-      return join([!r.layout.custom ? { body: 'panels on the body', two: 'two wings', four: 'four wings' }[r.layout.value] : wings ? `${plural(ps.length, 'panel')}, ${wings} of them ${wings === 1 ? 'a wing' : 'wings'}` : plural(ps.length, 'panel'), `${sig(ps.reduce((t, p) => t + p.area_m2, 0))} m²`, `up to ${fmtPower(best)}`])
+      return join([!r.layout.custom ? { body: 'panels on the body', one: 'one wing', two: 'two wings', four: 'four wings' }[r.layout.value] : wings ? `${plural(ps.length, 'panel')}, ${wings} of them ${wings === 1 ? 'a wing' : 'wings'}` : plural(ps.length, 'panel'), `${sig(ps.reduce((t, p) => t + p.area_m2, 0))} m²`, `up to ${fmtPower(best)}`])
     }
     case 'pointing': {
       const to = a.plan.map((r) => (r.when === 'ground_pass' ? 'stations' : 'targets'))

@@ -25,9 +25,9 @@ describe('old files', () => {
 })
 
 describe('Simple', () => {
-  it.each(demos())('%s fits the Simple form completely', (_n, s) => {
+  it.each(demos())('%s fits the Simple form completely', (n, s) => {
     const r = readSimple(s)
-    expect(KEYS.filter((k) => r[k].custom)).toEqual([])
+    expect(KEYS.filter((k) => r[k].custom)).toEqual(n === '2_internet_satellite' ? ['size'] : [])  // larger than any size on the list
     expect(problems(s)).toEqual([])
   })
   it.each(all)('%s: writing back what is shown changes nothing', (_n, s) => {
